@@ -10,11 +10,12 @@ import { CreateAppointment } from "./create-appointment";
 import { cn } from "@/lib/utils";
 import { packLanes } from "@/lib/overlap";
 import { parseDate, shiftDate, today } from "@/lib/dates";
+import { formatBRL } from "../../shared/format";
 import { calendarSlotMinutes, formatCalendarTime } from "@/lib/calendar-slot";
 import { conflictsFrom, describeConflict, type Conflict } from "@/lib/conflicts";
 import { downloadDaySheet } from "@/lib/day-sheet";
 
-const HOURS = Array.from({ length: 14 }, (_, i) => i + 7); // 7 AM to 8 PM
+const HOURS = Array.from({ length: 14 }, (_, i) => i + 7); // 7h às 20h
 
 function timeToMinutes(time: string): number {
   const [h, m] = time.split(":").map(Number);
@@ -53,10 +54,7 @@ function laneStyle(lane: number, lanes: number) {
 }
 
 function formatHour(h: number): string {
-  if (h === 0) return "12 AM";
-  if (h < 12) return `${h} AM`;
-  if (h === 12) return "12 PM";
-  return `${h - 12} PM`;
+  return `${h}h`;
 }
 
 export function CalendarView() {
@@ -133,29 +131,29 @@ export function CalendarView() {
     <div className="flex h-full min-w-0 flex-col gap-4 p-4 sm:p-6">
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
         <div className="flex w-full items-center justify-between gap-3 sm:w-auto">
-          <h1 className="text-2xl font-bold tracking-tight">Calendar</h1>
-          <Button variant="outline" size="sm" className="h-11" onClick={() => chooseDate(todayStr)}>Today</Button>
+          <h1 className="text-2xl font-bold tracking-tight">Agenda</h1>
+          <Button variant="outline" size="sm" className="h-11" onClick={() => chooseDate(todayStr)}>Hoje</Button>
         </div>
         <div className="flex w-full min-w-0 items-center gap-2 sm:w-auto">
-          <Button variant="outline" size="icon" className="h-11 w-11 shrink-0" aria-label="Previous day" onClick={() => shiftDay(-1)}>
+          <Button variant="outline" size="icon" className="h-11 w-11 shrink-0" aria-label="Dia anterior" onClick={() => shiftDay(-1)}>
             <ChevronLeft className="h-4 w-4" />
           </Button>
           <span className="min-w-0 flex-1 text-center text-sm font-semibold sm:min-w-[200px]" aria-live="polite" aria-atomic="true">
-            {dateObj.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric", year: "numeric" })}
+            {dateObj.toLocaleDateString("pt-BR", { weekday: "long", month: "short", day: "numeric", year: "numeric" })}
           </span>
-          <Button variant="outline" size="icon" className="h-11 w-11 shrink-0" aria-label="Next day" onClick={() => shiftDay(1)}>
+          <Button variant="outline" size="icon" className="h-11 w-11 shrink-0" aria-label="Próximo dia" onClick={() => shiftDay(1)}>
             <ChevronRight className="h-4 w-4" />
           </Button>
         </div>
         <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
           <Button variant="outline" size="sm" className="h-11 w-full sm:w-auto" aria-expanded={showBlockForm} aria-controls="calendar-block-time" onClick={() => { setShowBlockForm(!showBlockForm); setBlockConflicts(null); }}>
-            <Ban className="h-3.5 w-3.5" /> Block Time
+            <Ban className="h-3.5 w-3.5" /> Bloquear horário
           </Button>
           <Button variant="outline" size="sm" className="h-11 w-full sm:w-auto" onClick={() => downloadDaySheet(calendarDate, calendarAppointments, calendarBlocked)}>
-            <Download className="h-3.5 w-3.5" /> Day Sheet
+            <Download className="h-3.5 w-3.5" /> Planilha do dia
           </Button>
           <Button size="sm" className="col-span-2 h-11 w-full sm:w-auto" onClick={openBlankBooking}>
-            <Plus className="h-3.5 w-3.5" /> New Booking
+            <Plus className="h-3.5 w-3.5" /> Novo agendamento
           </Button>
         </div>
       </div>
@@ -164,38 +162,38 @@ export function CalendarView() {
         <Card id="calendar-block-time" className="shrink-0">
           <CardContent className="grid grid-cols-2 items-end gap-3 p-4 sm:grid-cols-4 xl:flex xl:flex-wrap">
             <div className="col-span-2 min-w-0 space-y-1 xl:w-48">
-              <Label htmlFor="block-staff" className="text-xs">Staff</Label>
+              <Label htmlFor="block-staff" className="text-xs">Profissional</Label>
               <select id="block-staff" className="h-11 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm" value={blockStaff} onChange={(e) => { setBlockStaff((e.target as HTMLSelectElement).value); clearBlockConflicts(); }}>
-                <option value="">Select staff...</option>
+                <option value="">Selecione o profissional...</option>
                 {staffLookup.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
               </select>
             </div>
             <div className="min-w-0 space-y-1 xl:w-28">
-              <Label htmlFor="block-start" className="text-xs">Start</Label>
+              <Label htmlFor="block-start" className="text-xs">Início</Label>
               <Input id="block-start" type="time" className="h-11 w-full min-w-0" value={blockStart} onChange={(e) => { setBlockStart((e.target as HTMLInputElement).value); clearBlockConflicts(); }} />
             </div>
             <div className="min-w-0 space-y-1 xl:w-28">
-              <Label htmlFor="block-end" className="text-xs">End</Label>
+              <Label htmlFor="block-end" className="text-xs">Fim</Label>
               <Input id="block-end" type="time" className="h-11 w-full min-w-0" value={blockEnd} onChange={(e) => { setBlockEnd((e.target as HTMLInputElement).value); clearBlockConflicts(); }} />
             </div>
             <div className="col-span-2 min-w-0 space-y-1 xl:flex-1">
-              <Label htmlFor="block-reason" className="text-xs">Reason</Label>
-              <Input id="block-reason" className="h-11" placeholder="e.g. Lunch break" value={blockReason} onChange={(e) => setBlockReason((e.target as HTMLInputElement).value)} />
+              <Label htmlFor="block-reason" className="text-xs">Motivo</Label>
+              <Input id="block-reason" className="h-11" placeholder="ex.: Almoço" value={blockReason} onChange={(e) => setBlockReason((e.target as HTMLInputElement).value)} />
             </div>
             {blockConflicts && (
               <div role="alert" className="col-span-2 flex min-w-0 gap-2.5 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm sm:col-span-4 xl:basis-full">
                 <TriangleAlert className="mt-0.5 h-4 w-4 flex-shrink-0 text-amber-600" aria-hidden="true" />
                 <div className="min-w-0 space-y-1">
-                  <p className="font-medium">{staffLookup.find((s) => String(s.id) === blockStaff)?.name ?? "That staff member"} is not free then.</p>
+                  <p className="font-medium">{staffLookup.find((s) => String(s.id) === blockStaff)?.name ?? "Esse profissional"} não está livre nesse horário.</p>
                   <ul className="text-muted-foreground">
                     {blockConflicts.map((conflict, index) => <li key={index}>{describeConflict(conflict)}</li>)}
                   </ul>
-                  <p className="text-muted-foreground">Choose another time or staff member, or block it anyway.</p>
+                  <p className="text-muted-foreground">Escolha outro horário ou profissional, ou bloqueie mesmo assim.</p>
                 </div>
               </div>
             )}
-            {blockConflicts && <Button type="button" variant="outline" size="sm" className="col-span-2 h-11 sm:col-span-1" onClick={() => handleAddBlock(true)}>Block anyway</Button>}
-            <Button size="sm" className="col-span-2 h-11 sm:col-span-1" onClick={() => handleAddBlock()}>Add Block</Button>
+            {blockConflicts && <Button type="button" variant="outline" size="sm" className="col-span-2 h-11 sm:col-span-1" onClick={() => handleAddBlock(true)}>Bloquear mesmo assim</Button>}
+            <Button size="sm" className="col-span-2 h-11 sm:col-span-1" onClick={() => handleAddBlock()}>Adicionar bloqueio</Button>
           </CardContent>
         </Card>
       )}
@@ -209,7 +207,7 @@ export function CalendarView() {
         />
       )}
 
-      <div className="flex min-h-80 min-w-0 flex-1 overflow-auto rounded-lg border bg-card" role="region" aria-label="Daily staff schedule" tabIndex={0}>
+      <div className="flex min-h-80 min-w-0 flex-1 overflow-auto rounded-lg border bg-card" role="region" aria-label="Agenda diária dos profissionais" tabIndex={0}>
         {/* Time gutter */}
         <div className="w-16 flex-shrink-0 border-r bg-muted/30 pt-10">
           {HOURS.map((h) => (
@@ -233,7 +231,7 @@ export function CalendarView() {
                 <div
                   className="relative shrink-0 cursor-crosshair"
                   style={{ height: totalHeight }}
-                  aria-label={`${member.name}'s schedule; click empty time to create a booking`}
+                  aria-label={`Agenda de ${member.name}; clique num horário vazio para criar um agendamento`}
                   onClick={(event) => {
                     if ((event.target as HTMLElement).closest("[data-calendar-item]")) return;
                     openSlotBooking(member.id, event.currentTarget, event.clientY);
@@ -262,7 +260,7 @@ export function CalendarView() {
                           className="absolute z-10 flex items-center justify-between rounded bg-muted/60 px-2 text-xs text-muted-foreground"
                           style={{ ...lane, top, height: Math.max(height, 20) }}
                         >
-                          <span className="truncate">{block.reason || "Blocked"}</span>
+                          <span className="truncate">{block.reason || "Bloqueado"}</span>
                           <button
                             className="flex-shrink-0 rounded p-0.5 hover:bg-muted"
                             onClick={(e) => { e.stopPropagation(); deleteBlockedSlot(block.id); }}
@@ -295,7 +293,7 @@ export function CalendarView() {
                         <div className="text-[10px] font-medium text-muted-foreground">{apt.start_time} - {apt.end_time}</div>
                         <div className="truncate text-xs font-semibold">{apt.client_name}</div>
                         {services && height > 50 && <div className="truncate text-[10px] text-muted-foreground">{services}</div>}
-                        {height > 40 && <div className="text-[10px] font-medium">${apt.total_price.toFixed(2)}</div>}
+                        {height > 40 && <div className="text-[10px] font-medium">{formatBRL(apt.total_price)}</div>}
                       </button>
                     );
                   })}
@@ -312,12 +310,12 @@ export function CalendarView() {
               <div className="flex min-w-[180px] flex-1 flex-col border-r last:border-r-0">
                 <div className="flex items-center justify-center gap-2 border-b bg-muted/20 px-3 py-2.5">
                   <span className="inline-block h-3 w-3 rounded-full bg-muted-foreground/40" />
-                  <span className="text-sm font-medium text-muted-foreground">Unassigned</span>
+                  <span className="text-sm font-medium text-muted-foreground">Sem profissional</span>
                 </div>
                 <div
                   className="relative shrink-0 cursor-crosshair"
                   style={{ height: totalHeight }}
-                  aria-label="Unassigned schedule; click empty time to create a booking"
+                  aria-label="Agenda sem profissional; clique num horário vazio para criar um agendamento"
                   onClick={(event) => {
                     if ((event.target as HTMLElement).closest("[data-calendar-item]")) return;
                     openSlotBooking(null, event.currentTarget, event.clientY);
@@ -340,7 +338,7 @@ export function CalendarView() {
                       >
                         <div className="text-[10px] font-medium text-muted-foreground">{apt.start_time} - {apt.end_time}</div>
                         <div className="truncate text-xs font-semibold">{apt.client_name}</div>
-                        <div className="text-[10px] font-medium">${apt.total_price.toFixed(2)}</div>
+                        <div className="text-[10px] font-medium">{formatBRL(apt.total_price)}</div>
                       </button>
                     );
                   })}

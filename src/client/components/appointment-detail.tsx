@@ -9,6 +9,7 @@ import { Separator } from "@/components/ui/separator";
 import { StatusBadge } from "./status-badge";
 import { RescheduleAppointment } from "./reschedule-appointment";
 import { conflictsFrom, conflictSentence } from "@/lib/conflicts";
+import { formatBRL } from "../../shared/format";
 
 export function AppointmentDetail() {
   const {
@@ -45,12 +46,12 @@ export function AppointmentDetail() {
     <div className="space-y-6 p-6">
       <div className="flex items-center gap-4">
         <Button variant="ghost" size="sm" onClick={() => navigate("/appointments")}>
-          <ArrowLeft className="mr-1 h-4 w-4" /> Back
+          <ArrowLeft className="mr-1 h-4 w-4" /> Voltar
         </Button>
         <h1 className="flex-1 text-2xl font-bold">{apt.identifier}</h1>
         <StatusBadge status={apt.status} />
         <Button variant="destructive" size="sm" onClick={() => deleteAppointment(apt.id)}>
-          <Trash2 className="mr-1 h-3.5 w-3.5" /> Delete
+          <Trash2 className="mr-1 h-3.5 w-3.5" /> Excluir
         </Button>
       </div>
 
@@ -58,17 +59,17 @@ export function AppointmentDetail() {
         <div className="space-y-6 lg:col-span-2">
           <Card>
             <CardHeader>
-              <CardTitle>Booking Details</CardTitle>
+              <CardTitle>Detalhes do agendamento</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <Label className="flex items-center gap-1.5 text-xs text-muted-foreground"><Clock className="h-3 w-3" /> Date & Time</Label>
-                  <p className="text-sm font-medium">{apt.scheduled_date} at {apt.start_time} - {apt.end_time}</p>
-                  <Button variant="outline" size="sm" className="px-2" onClick={() => setRescheduling(true)}>Reschedule</Button>
+                  <Label className="flex items-center gap-1.5 text-xs text-muted-foreground"><Clock className="h-3 w-3" /> Data e hora</Label>
+                  <p className="text-sm font-medium">{apt.scheduled_date} às {apt.start_time}–{apt.end_time}</p>
+                  <Button variant="outline" size="sm" className="px-2" onClick={() => setRescheduling(true)}>Remarcar</Button>
                 </div>
                 <div className="space-y-1">
-                  <Label className="flex items-center gap-1.5 text-xs text-muted-foreground"><User className="h-3 w-3" /> Client</Label>
+                  <Label className="flex items-center gap-1.5 text-xs text-muted-foreground"><User className="h-3 w-3" /> Cliente</Label>
                   <button className="text-sm font-medium text-primary hover:underline" onClick={() => navigate(`/clients/${apt.client_id}`)}>
                     {apt.client_name}
                   </button>
@@ -78,31 +79,31 @@ export function AppointmentDetail() {
               <Separator />
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1.5">
-                  <Label className="text-xs text-muted-foreground">Staff</Label>
+                  <Label className="text-xs text-muted-foreground">Profissional</Label>
                   <select className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm" value={apt.staff_id || ""} onChange={(e) => handleStaffChange((e.target as HTMLSelectElement).value)}>
-                    <option value="">Unassigned</option>
+                    <option value="">Sem profissional</option>
                     {staffLookup.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                   </select>
                 </div>
                 <div className="space-y-1.5">
                   <Label className="text-xs text-muted-foreground">Status</Label>
                   <select className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm" value={apt.status} onChange={(e) => handleStatusChange((e.target as HTMLSelectElement).value)}>
-                    <option value="booked">Booked</option>
-                    <option value="confirmed">Confirmed</option>
-                    <option value="in_progress">In Progress</option>
-                    <option value="completed">Completed</option>
-                    <option value="cancelled">Cancelled</option>
-                    <option value="no_show">No Show</option>
+                    <option value="booked">Agendado</option>
+                    <option value="confirmed">Confirmado</option>
+                    <option value="in_progress">Em atendimento</option>
+                    <option value="completed">Concluído</option>
+                    <option value="cancelled">Cancelado</option>
+                    <option value="no_show">Faltou</option>
                   </select>
                 </div>
               </div>
               <div className="space-y-1">
                 <Label className="flex items-center gap-1.5 text-xs text-muted-foreground"><DollarSign className="h-3 w-3" /> Total</Label>
-                <p className="text-lg font-bold">${apt.total_price.toFixed(2)}</p>
+                <p className="text-lg font-bold">{formatBRL(apt.total_price)}</p>
               </div>
               {apt.notes && (
                 <div className="space-y-1">
-                  <Label className="text-xs text-muted-foreground">Notes</Label>
+                  <Label className="text-xs text-muted-foreground">Observações</Label>
                   <p className="text-sm">{apt.notes}</p>
                 </div>
               )}
@@ -113,19 +114,19 @@ export function AppointmentDetail() {
         <div className="space-y-6">
           <Card>
             <CardHeader className="pb-3">
-              <CardTitle className="text-base">Services</CardTitle>
+              <CardTitle className="text-base">Serviços</CardTitle>
             </CardHeader>
             <CardContent>
               {(!apt.appointment_services || apt.appointment_services.length === 0) ? (
-                <p className="text-sm text-muted-foreground">No services added</p>
+                <p className="text-sm text-muted-foreground">Nenhum serviço adicionado</p>
               ) : (
                 <div className="space-y-2">
                   {apt.appointment_services.map((svc) => (
                     <div key={svc.id} className="flex items-center justify-between text-sm">
-                      <span>{svc.service_name || `Service #${svc.service_id}`}</span>
+                      <span>{svc.service_name || `Serviço #${svc.service_id}`}</span>
                       <div className="flex items-center gap-2">
-                        <span className="text-xs text-muted-foreground">{svc.duration}min</span>
-                        <span className="font-medium">${svc.price.toFixed(2)}</span>
+                        <span className="text-xs text-muted-foreground">{svc.duration} min</span>
+                        <span className="font-medium">{formatBRL(svc.price)}</span>
                       </div>
                     </div>
                   ))}
@@ -136,12 +137,12 @@ export function AppointmentDetail() {
 
           <Card>
             <CardHeader className="pb-3">
-              <CardTitle className="text-base">Activity</CardTitle>
+              <CardTitle className="text-base">Atividade</CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
               <div className="flex gap-2">
                 <Input
-                  placeholder="Add a note..."
+                  placeholder="Adicionar uma observação..."
                   value={noteText}
                   onChange={(e) => setNoteText((e.target as HTMLInputElement).value)}
                   onKeyDown={(e) => e.key === "Enter" && handleAddNote()}
@@ -151,14 +152,14 @@ export function AppointmentDetail() {
                 </Button>
               </div>
               {(!apt.appointment_notes || apt.appointment_notes.length === 0) ? (
-                <p className="text-sm text-muted-foreground">No notes yet</p>
+                <p className="text-sm text-muted-foreground">Nenhuma observação ainda</p>
               ) : (
                 <div className="space-y-2">
                   {apt.appointment_notes.map((note) => (
                     <div key={note.id} className="rounded-md border bg-muted/30 p-2.5">
                       <p className="text-sm">{note.content}</p>
                       <div className="mt-1 flex items-center justify-between">
-                        <span className="text-[10px] text-muted-foreground">{new Date(note.created_at).toLocaleString()}</span>
+                        <span className="text-[10px] text-muted-foreground">{new Date(note.created_at).toLocaleString("pt-BR")}</span>
                         <Button variant="ghost" size="icon" className="h-5 w-5 text-muted-foreground hover:text-destructive" onClick={() => deleteAppointmentNote(note.id)}>
                           <Trash2 className="h-3 w-3" />
                         </Button>

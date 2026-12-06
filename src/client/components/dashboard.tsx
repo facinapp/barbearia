@@ -2,6 +2,7 @@ import { useEffect, useState } from "preact/hooks";
 import { useApp } from "../context";
 import { api } from "../api";
 import { formatBRL } from "../../shared/format";
+import { statusLabel } from "@/lib/status-labels";
 import { CalendarDays, Users, Clock, DollarSign, Wallet } from "lucide-preact";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -62,7 +63,7 @@ export function Dashboard() {
             <div className="ml-auto flex gap-2">
               {caixa.por_status.map((s) => (
                 <span key={s.status} className="rounded-full bg-white px-3 py-1 text-xs font-medium shadow-sm">
-                  {s.status}: {s.quantidade}
+                  {statusLabel(s.status)}: {s.quantidade}
                 </span>
               ))}
             </div>

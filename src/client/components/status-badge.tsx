@@ -1,15 +1,16 @@
 import { Badge } from "@/components/ui/badge";
+import { statusLabel } from "@/lib/status-labels";
 
-const STATUS_CONFIG: Record<string, { label: string; variant: "default" | "secondary" | "destructive" | "outline" }> = {
-  booked: { label: "Booked", variant: "default" },
-  confirmed: { label: "Confirmed", variant: "secondary" },
-  in_progress: { label: "In Progress", variant: "outline" },
-  completed: { label: "Completed", variant: "secondary" },
-  cancelled: { label: "Cancelled", variant: "destructive" },
-  no_show: { label: "No Show", variant: "destructive" },
+const STATUS_CONFIG: Record<string, { variant: "default" | "secondary" | "destructive" | "outline" }> = {
+  booked: { variant: "default" },
+  confirmed: { variant: "secondary" },
+  in_progress: { variant: "outline" },
+  completed: { variant: "secondary" },
+  cancelled: { variant: "destructive" },
+  no_show: { variant: "destructive" },
 };
 
 export function StatusBadge({ status }: { status: string }) {
-  const config = STATUS_CONFIG[status] || { label: status, variant: "outline" as const };
-  return <Badge variant={config.variant}>{config.label}</Badge>;
+  const config = STATUS_CONFIG[status] || { variant: "outline" as const };
+  return <Badge variant={config.variant}>{statusLabel(status)}</Badge>;
 }

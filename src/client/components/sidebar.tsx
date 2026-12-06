@@ -31,7 +31,7 @@ function SidebarContent({ currentView, onNavigate, card }: { currentView: View; 
         <span className="text-base font-semibold text-sidebar-foreground">Facin Barbearia</span>
       </div>
       <Separator />
-      <nav aria-label="Main navigation" className="min-h-0 flex-1 space-y-1 overflow-y-auto px-2 py-3">
+      <nav aria-label="Navegação principal" className="min-h-0 flex-1 space-y-1 overflow-y-auto px-2 py-3">
         <p className="mb-2 px-3 text-xs font-medium uppercase tracking-wider text-muted-foreground">Menu</p>
         {navItems.map((item) => (
           <button
@@ -92,7 +92,7 @@ export function Sidebar({ currentView }: { currentView: View }) {
   // One <AppNav>: inside Clawnify the dashboard draws this navigation, and
   // anywhere else the salon's own sidebar below is drawn from it.
   const icons = ["home", "calendar-days", "clock", "users", "users", "sparkles"];
-  return <AppNav title="Salon" icon="calendar-days" active={currentView}
+  return <AppNav title="Facin Barbearia" icon="calendar-days" active={currentView}
     groups={[{ items: navItems.map((item, index) => ({
       id: item.view, label: item.label, href: item.path, icon: icons[index],
       home: item.view === "dashboard",
@@ -112,13 +112,13 @@ export function Sidebar({ currentView }: { currentView: View }) {
         </span>
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogTrigger asChild>
-            <Button variant="outline" className="min-h-11" aria-label="Open navigation menu">
+            <Button variant="outline" className="min-h-11" aria-label="Abrir menu de navegação">
               <Menu className="h-4 w-4" />
               Menu
             </Button>
           </DialogTrigger>
           <DialogContent aria-describedby={undefined} className="left-0 top-0 flex h-dvh w-80 max-w-[calc(100%-2rem)] translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none border-0 p-0 sm:rounded-none [&>button]:flex [&>button]:h-11 [&>button]:w-11 [&>button]:items-center [&>button]:justify-center [&>button]:right-2 [&>button]:top-3">
-            <DialogTitle className="sr-only">Navigation menu</DialogTitle>
+            <DialogTitle className="sr-only">Menu de navegação</DialogTitle>
             <SidebarContent currentView={currentView} onNavigate={() => setOpen(false)} />
           </DialogContent>
         </Dialog>

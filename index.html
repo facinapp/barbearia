@@ -10,6 +10,13 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script>
+    // Facin: dispensa o "clone notice" da Clawnify ANTES de qualquer
+    // render — ver src/client/lib/clawnify-notice.ts (manter sincronizado).
+    // Sem isso, a lib abre o diálogo "You're running your own copy of
+    // Salon" na primeira visita de cada navegador.
+    try { localStorage.setItem("clawnify_clone_notice_seen", "1"); localStorage.setItem("clawnify_clone_card_dismissed", "1"); } catch (e) {}
+  </script>
 </head>
 <body>
   <div id="app"></div>

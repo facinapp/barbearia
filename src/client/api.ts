@@ -18,8 +18,8 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
   try {
     data = JSON.parse(text);
   } catch {
-    throw new Error(`Server error: ${r.status} ${r.statusText}`);
+    throw new Error(`Erro do servidor: ${r.status} ${r.statusText}`);
   }
-  if (!r.ok) throw new ApiError((data as { error?: string }).error || "Request failed", r.status, data);
+  if (!r.ok) throw new ApiError((data as { error?: string }).error || "Falha na requisição", r.status, data);
   return data as T;
 }

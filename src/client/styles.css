@@ -86,3 +86,12 @@
     font-family: "Inter", system-ui, -apple-system, sans-serif;
   }
 }
+
+/* Facin — REFORÇO SECUNDÁRIO (não é o mecanismo principal): o "clone
+   notice" da Clawnify é dispensado via localStorage, antes do render
+   (ver lib/clawnify-notice.ts e o script inline no index.html). Se ele
+   mesmo assim chegar a ser renderizado, nunca aparece na tela. */
+.cn-clone-dialog,
+.cn-clone-card {
+  display: none !important;
+}

@@ -1,8 +1,9 @@
 import type { Appointment, BlockedSlot } from "../types";
+import { statusLabel } from "./status-labels.ts";
 
 const HEADERS = [
-  "Date", "Start", "End", "Type", "Reference", "Staff", "Client",
-  "Phone", "Services", "Status", "Details",
+  "Data", "Início", "Fim", "Tipo", "Referência", "Profissional", "Cliente",
+  "Telefone", "Serviços", "Status", "Detalhes",
 ];
 
 /** Keep exported cells inert when the CSV is opened in spreadsheet software. */
@@ -20,31 +21,31 @@ export function buildDaySheetCsv(
   const rows = [
     ...appointments.map((appointment) => ({
       start: appointment.start_time,
-      staff: appointment.staff_name ?? "Unassigned",
-      type: "Appointment",
+      staff: appointment.staff_name ?? "Sem profissional",
+      type: "Agendamento",
       values: [
         date,
         appointment.start_time,
         appointment.end_time,
-        "Appointment",
+        "Agendamento",
         appointment.identifier,
-        appointment.staff_name ?? "Unassigned",
+        appointment.staff_name ?? "Sem profissional",
         appointment.client_name ?? "",
         appointment.client_phone ?? "",
         appointment.appointment_services?.map((service) => service.service_name).filter(Boolean).join("; ") ?? "",
-        appointment.status,
+        statusLabel(appointment.status),
         appointment.notes,
       ],
     })),
     ...blocked.map((block) => ({
       start: block.start_time,
       staff: block.staff_name ?? "",
-      type: "Blocked time",
+      type: "Horário bloqueado",
       values: [
         date,
         block.start_time,
         block.end_time,
-        "Blocked time",
+        "Horário bloqueado",
         "",
         block.staff_name ?? "",
         "",
@@ -72,7 +73,7 @@ export function downloadDaySheet(
   const url = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
   const link = document.createElement("a");
   link.href = url;
-  link.download = `opensalon-day-sheet-${date}.csv`;
+  link.download = `facin-planilha-do-dia-${date}.csv`;
   document.body.append(link);
   link.click();
   link.remove();
