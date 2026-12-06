@@ -1,6 +1,7 @@
 -- Clients (customers who book appointments)
 CREATE TABLE IF NOT EXISTS clients (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tenant_id TEXT NOT NULL DEFAULT 'default',
   name TEXT NOT NULL,
   email TEXT DEFAULT '',
   phone TEXT DEFAULT '',
@@ -12,6 +13,7 @@ CREATE TABLE IF NOT EXISTS clients (
 -- Staff members (stylists, therapists, technicians, etc.)
 CREATE TABLE IF NOT EXISTS staff (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tenant_id TEXT NOT NULL DEFAULT 'default',
   name TEXT NOT NULL,
   email TEXT DEFAULT '',
   phone TEXT DEFAULT '',
@@ -24,6 +26,7 @@ CREATE TABLE IF NOT EXISTS staff (
 -- Services offered (haircut, massage, manicure, etc.)
 CREATE TABLE IF NOT EXISTS services (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tenant_id TEXT NOT NULL DEFAULT 'default',
   name TEXT NOT NULL,
   description TEXT DEFAULT '',
   duration INTEGER NOT NULL DEFAULT 60,
@@ -37,6 +40,7 @@ CREATE TABLE IF NOT EXISTS services (
 -- Appointments (bookings)
 CREATE TABLE IF NOT EXISTS appointments (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tenant_id TEXT NOT NULL DEFAULT 'default',
   identifier TEXT NOT NULL UNIQUE,
   client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
   staff_id INTEGER REFERENCES staff(id) ON DELETE SET NULL,
@@ -55,6 +59,7 @@ CREATE TABLE IF NOT EXISTS appointments (
 -- Services included in an appointment (many-to-many)
 CREATE TABLE IF NOT EXISTS appointment_services (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tenant_id TEXT NOT NULL DEFAULT 'default',
   appointment_id INTEGER NOT NULL REFERENCES appointments(id) ON DELETE CASCADE,
   service_id INTEGER NOT NULL REFERENCES services(id) ON DELETE CASCADE,
   price REAL NOT NULL DEFAULT 0,
@@ -64,6 +69,7 @@ CREATE TABLE IF NOT EXISTS appointment_services (
 -- Appointment notes / activity log
 CREATE TABLE IF NOT EXISTS appointment_notes (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tenant_id TEXT NOT NULL DEFAULT 'default',
   appointment_id INTEGER NOT NULL REFERENCES appointments(id) ON DELETE CASCADE,
   content TEXT NOT NULL,
   created_at TEXT DEFAULT (datetime('now'))
@@ -72,6 +78,7 @@ CREATE TABLE IF NOT EXISTS appointment_notes (
 -- Blocked time slots (breaks, days off, lunch, etc.)
 CREATE TABLE IF NOT EXISTS blocked_slots (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tenant_id TEXT NOT NULL DEFAULT 'default',
   staff_id INTEGER NOT NULL REFERENCES staff(id) ON DELETE CASCADE,
   blocked_date TEXT NOT NULL,
   start_time TEXT NOT NULL,
@@ -83,6 +90,7 @@ CREATE TABLE IF NOT EXISTS blocked_slots (
 -- Products (inventory: shampoo, creams, tools, etc.)
 CREATE TABLE IF NOT EXISTS products (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tenant_id TEXT NOT NULL DEFAULT 'default',
   name TEXT NOT NULL,
   brand TEXT DEFAULT '',
   category TEXT DEFAULT '',
@@ -114,5 +122,13 @@ CREATE INDEX IF NOT EXISTS idx_appointment_notes_apt ON appointment_notes(appoin
 CREATE INDEX IF NOT EXISTS idx_blocked_slots_staff ON blocked_slots(staff_id);
 CREATE INDEX IF NOT EXISTS idx_blocked_slots_date ON blocked_slots(blocked_date);
 CREATE INDEX IF NOT EXISTS idx_clients_name ON clients(name);
+CREATE INDEX IF NOT EXISTS idx_clients_tenant ON clients(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_staff_tenant ON staff(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_services_tenant ON services(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_appointments_tenant_date ON appointments(tenant_id, scheduled_date);
+CREATE INDEX IF NOT EXISTS idx_appointment_services_tenant ON appointment_services(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_appointment_notes_tenant ON appointment_notes(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_blocked_slots_tenant ON blocked_slots(tenant_id, blocked_date);
+CREATE INDEX IF NOT EXISTS idx_products_tenant ON products(tenant_id);
 CREATE INDEX IF NOT EXISTS idx_products_category ON products(category);
 CREATE INDEX IF NOT EXISTS idx_services_category ON services(category);

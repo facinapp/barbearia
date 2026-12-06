@@ -2,7 +2,7 @@ import { AppNav } from "@clawnify/app/client";
 import { useEffect, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { useApp } from "../context";
-import { Scissors, Menu, LayoutDashboard, CalendarDays, Clock, Users, UserCog, Sparkles, Package } from "lucide-preact";
+import { Scissors, Menu, LayoutDashboard, CalendarDays, Clock, Users, UserCog, Sparkles } from "lucide-preact";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
@@ -11,13 +11,12 @@ import { cn } from "@/lib/utils";
 import type { View } from "../types";
 
 const navItems: { view: View; path: string; label: string; icon: typeof LayoutDashboard }[] = [
-  { view: "dashboard", path: "/", label: "Dashboard", icon: LayoutDashboard },
-  { view: "calendar", path: "/calendar", label: "Calendar", icon: CalendarDays },
-  { view: "appointments", path: "/appointments", label: "Appointments", icon: Clock },
-  { view: "clients", path: "/clients", label: "Clients", icon: Users },
-  { view: "staff", path: "/staff", label: "Staff", icon: UserCog },
-  { view: "services", path: "/services", label: "Services", icon: Sparkles },
-  { view: "products", path: "/products", label: "Products", icon: Package },
+  { view: "dashboard", path: "/", label: "Painel", icon: LayoutDashboard },
+  { view: "calendar", path: "/calendar", label: "Agenda", icon: CalendarDays },
+  { view: "appointments", path: "/appointments", label: "Agendamentos", icon: Clock },
+  { view: "clients", path: "/clients", label: "Clientes", icon: Users },
+  { view: "staff", path: "/staff", label: "Profissionais", icon: UserCog },
+  { view: "services", path: "/services", label: "Serviços", icon: Sparkles },
 ];
 
 function SidebarContent({ currentView, onNavigate, card }: { currentView: View; onNavigate?: () => void; card?: ComponentChildren }) {
@@ -29,7 +28,7 @@ function SidebarContent({ currentView, onNavigate, card }: { currentView: View; 
         <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
           <Scissors className="h-4 w-4" />
         </div>
-        <span className="text-base font-semibold text-sidebar-foreground">Salon Manager</span>
+        <span className="text-base font-semibold text-sidebar-foreground">Facin Barbearia</span>
       </div>
       <Separator />
       <nav aria-label="Main navigation" className="min-h-0 flex-1 space-y-1 overflow-y-auto px-2 py-3">
@@ -54,9 +53,7 @@ function SidebarContent({ currentView, onNavigate, card }: { currentView: View; 
             {item.view === "clients" && stats.clients > 0 && (
               <Badge variant="secondary" className="h-5 px-1.5 text-xs">{stats.clients}</Badge>
             )}
-            {item.view === "products" && stats.low_stock_products > 0 && (
-              <Badge variant="destructive" className="h-5 px-1.5 text-xs">{stats.low_stock_products}</Badge>
-            )}
+
           </button>
         ))}
       </nav>
@@ -65,11 +62,11 @@ function SidebarContent({ currentView, onNavigate, card }: { currentView: View; 
       <div className="flex items-center justify-around px-4 py-4">
         <div className="text-center">
           <div className="text-lg font-bold text-sidebar-foreground">{stats.today_appointments}</div>
-          <div className="text-xs text-muted-foreground">Today</div>
+          <div className="text-xs text-muted-foreground">Hoje</div>
         </div>
         <div className="text-center">
           <div className="text-lg font-bold text-sidebar-foreground">{stats.upcoming_appointments}</div>
-          <div className="text-xs text-muted-foreground">Upcoming</div>
+          <div className="text-xs text-muted-foreground">Próximos</div>
         </div>
       </div>
     </div>
@@ -94,14 +91,13 @@ export function Sidebar({ currentView }: { currentView: View }) {
 
   // One <AppNav>: inside Clawnify the dashboard draws this navigation, and
   // anywhere else the salon's own sidebar below is drawn from it.
-  const icons = ["home", "calendar-days", "clock", "users", "users", "sparkles", "package"];
+  const icons = ["home", "calendar-days", "clock", "users", "users", "sparkles"];
   return <AppNav title="Salon" icon="calendar-days" active={currentView}
     groups={[{ items: navItems.map((item, index) => ({
       id: item.view, label: item.label, href: item.path, icon: icons[index],
       home: item.view === "dashboard",
       count: item.view === "appointments" ? stats.appointments || undefined
-        : item.view === "clients" ? stats.clients || undefined
-        : item.view === "products" ? stats.low_stock_products || undefined : undefined,
+        : item.view === "clients" ? stats.clients || undefined : undefined,
     })) }]}
     onNavigate={(item) => navigate(item.href || "/")}
     standalone={(nav) => (
@@ -112,7 +108,7 @@ export function Sidebar({ currentView }: { currentView: View }) {
       <header className="flex shrink-0 items-center justify-between gap-3 border-b bg-sidebar px-4 py-2 md:hidden">
         <span className="flex items-center gap-2 text-sm font-semibold">
           <Scissors className="h-4 w-4 text-primary" />
-          Salon Manager
+          Facin Barbearia
         </span>
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogTrigger asChild>

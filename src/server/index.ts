@@ -2,22 +2,32 @@ import { createApp, createRoute, z } from "@clawnify/app";
 import { query, get, run } from "./db.js";
 import { findConflicts, describeConflicts, toMinutes, type Busy } from "./scheduling.js";
 import { ensureSeeded } from "./seed.js";
+import { tenantId, DEFAULT_TENANT } from "./lib/tenancy.js";
+import { nextAppointmentIdentifier } from "./lib/identifiers.js";
+import { tenantMiddleware } from "./routes/tenancy.js";
+import { registerPublicRoutes } from "./routes/public.js";
+import { registerOwnerRoutes } from "./routes/owner.js";
 
 type Env = { Bindings: { DB: D1Database } };
 
 const app = createApp<Env>({
-  title: "OpenSalon",
+  title: "Facin Barbearia",
   version: "1.0.0",
-  description: "Appointment scheduling and business management for salons, spas, and other appointment-based businesses.",
+  description: "Agendamento e gestão para barbearias — facin.app.",
 });
 
 // Seed sample data + the appointment counter rows on the first request an
 // isolate serves. Registered after createApp's `initDB` middleware and before
 // every route, so handlers always see the _meta rows.
+app.use("*", tenantMiddleware as any);
 app.use("*", async (_c, next) => {
   await ensureSeeded();
   await next();
 });
+
+// Rotas facin: agenda pública (/agendar) e dono (caixa do dia, login).
+registerPublicRoutes(app);
+registerOwnerRoutes(app);
 
 // ── Shared Schemas ─────────────────────────────────────────────────
 
@@ -141,18 +151,8 @@ const IdParam = z.object({ id: z.string().openapi({ description: "Resource ID" }
 
 // ── Helpers ────────────────────────────────────────────────────────
 
-async function nextIdentifier(): Promise<string> {
-  const prefix = await get<{ value: string }>("SELECT value FROM _meta WHERE key = 'appointment_prefix'");
-  const counter = await get<{ value: string }>("SELECT value FROM _meta WHERE key = 'appointment_counter'");
-  const next = parseInt(counter?.value || "0", 10) + 1;
-  // Upsert, not UPDATE: a plain UPDATE matches zero rows if the counter row is
-  // missing, which would hand out the same identifier forever.
-  await run(
-    "INSERT INTO _meta (key, value) VALUES ('appointment_counter', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-    [String(next)],
-  );
-  return `${prefix?.value || "APT"}-${next}`;
-}
+// Identificador do agendamento vive em lib/identifiers.ts (contador por tenant,
+// herdando o contador legado). O _meta continua global por D1 (um D1 por produto).
 
 function addMinutes(time: string, minutes: number): string {
   const [h, m] = time.split(":").map(Number);
@@ -170,18 +170,18 @@ function addMinutes(time: string, minutes: number): string {
  * matches what `/api/calendar` draws, so the rule an owner sees is simply
  * "if it is on the calendar, it is taken".
  */
-async function busyFor(staffId: number, date: string, excludeAppointmentId?: number): Promise<Busy[]> {
+async function busyFor(staffId: number, date: string, excludeAppointmentId?: number, tenant: string = DEFAULT_TENANT): Promise<Busy[]> {
   const appts = await query<{ start_time: string; end_time: string; client_name: string | null }>(
     `SELECT a.start_time, a.end_time, cl.name as client_name
      FROM appointments a
      LEFT JOIN clients cl ON cl.id = a.client_id
-     WHERE a.staff_id = ? AND a.scheduled_date = ? AND a.status != 'cancelled'
+     WHERE a.tenant_id = ? AND a.staff_id = ? AND a.scheduled_date = ? AND a.status != 'cancelled'
        ${excludeAppointmentId ? "AND a.id != ?" : ""}`,
-    excludeAppointmentId ? [staffId, date, excludeAppointmentId] : [staffId, date],
+    excludeAppointmentId ? [tenant, staffId, date, excludeAppointmentId] : [tenant, staffId, date],
   );
   const blocks = await query<{ start_time: string; end_time: string; reason: string | null }>(
-    "SELECT start_time, end_time, reason FROM blocked_slots WHERE staff_id = ? AND blocked_date = ?",
-    [staffId, date],
+    "SELECT start_time, end_time, reason FROM blocked_slots WHERE tenant_id = ? AND staff_id = ? AND blocked_date = ?",
+    [tenant, staffId, date],
   );
   return [
     ...appts.map((a): Busy => ({
@@ -196,8 +196,8 @@ async function busyFor(staffId: number, date: string, excludeAppointmentId?: num
 }
 
 /** The staff member's name, for the conflict message. */
-async function staffName(staffId: number): Promise<string> {
-  const s = await get<{ name: string }>("SELECT name FROM staff WHERE id = ?", [staffId]);
+async function staffName(staffId: number, tenant: string = DEFAULT_TENANT): Promise<string> {
+  const s = await get<{ name: string }>("SELECT name FROM staff WHERE id = ? AND tenant_id = ?", [staffId, tenant]);
   return s?.name || "";
 }
 
@@ -227,16 +227,16 @@ const getStats = createRoute({
 
 app.openapi(getStats, async (c) => {
   const today = new Date().toISOString().split("T")[0];
-  const appointments = await get<{ count: number }>("SELECT COUNT(*) as count FROM appointments");
-  const clients = await get<{ count: number }>("SELECT COUNT(*) as count FROM clients");
-  const staff = await get<{ count: number }>("SELECT COUNT(*) as count FROM staff WHERE active = 1");
-  const services = await get<{ count: number }>("SELECT COUNT(*) as count FROM services WHERE active = 1");
-  const products = await get<{ count: number }>("SELECT COUNT(*) as count FROM products");
-  const todayAppointments = await get<{ count: number }>("SELECT COUNT(*) as count FROM appointments WHERE scheduled_date = ?", [today]);
-  const upcomingAppointments = await get<{ count: number }>("SELECT COUNT(*) as count FROM appointments WHERE status IN ('booked', 'confirmed') AND scheduled_date >= ?", [today]);
-  const completedAppointments = await get<{ count: number }>("SELECT COUNT(*) as count FROM appointments WHERE status = 'completed'");
-  const completedServiceValue = await get<{ total: number }>("SELECT COALESCE(SUM(total_price), 0) as total FROM appointments WHERE status = 'completed'");
-  const lowStock = await get<{ count: number }>("SELECT COUNT(*) as count FROM products WHERE stock <= low_stock_alert");
+  const appointments = await get<{ count: number }>("SELECT COUNT(*) as count FROM appointments WHERE tenant_id = ?", [tenantId(c)]);
+  const clients = await get<{ count: number }>("SELECT COUNT(*) as count FROM clients WHERE tenant_id = ?", [tenantId(c)]);
+  const staff = await get<{ count: number }>("SELECT COUNT(*) as count FROM staff WHERE tenant_id = ? AND active = 1", [tenantId(c)]);
+  const services = await get<{ count: number }>("SELECT COUNT(*) as count FROM services WHERE tenant_id = ? AND active = 1", [tenantId(c)]);
+  const products = await get<{ count: number }>("SELECT COUNT(*) as count FROM products WHERE tenant_id = ?", [tenantId(c)]);
+  const todayAppointments = await get<{ count: number }>("SELECT COUNT(*) as count FROM appointments WHERE tenant_id = ? AND scheduled_date = ?", [tenantId(c), today]);
+  const upcomingAppointments = await get<{ count: number }>("SELECT COUNT(*) as count FROM appointments WHERE tenant_id = ? AND status IN ('booked', 'confirmed') AND scheduled_date >= ?", [tenantId(c), today]);
+  const completedAppointments = await get<{ count: number }>("SELECT COUNT(*) as count FROM appointments WHERE tenant_id = ? AND status = 'completed'", [tenantId(c)]);
+  const completedServiceValue = await get<{ total: number }>("SELECT COALESCE(SUM(total_price), 0) as total FROM appointments WHERE tenant_id = ? AND status = 'completed'", [tenantId(c)]);
+  const lowStock = await get<{ count: number }>("SELECT COUNT(*) as count FROM products WHERE tenant_id = ? AND stock <= low_stock_alert", [tenantId(c)]);
   return c.json({
     appointments: appointments?.count || 0,
     clients: clients?.count || 0,
@@ -280,8 +280,8 @@ app.openapi(listAppointments, async (c) => {
   const limit = parseInt(q.limit || "50", 10);
   const offset = (page - 1) * limit;
 
-  let where = "WHERE 1=1";
-  const params: unknown[] = [];
+  let where = "WHERE a.tenant_id = ?";
+  const params: unknown[] = [tenantId(c)];
 
   if (q.search) {
     where += " AND (a.identifier LIKE ? OR cl.name LIKE ?)";
@@ -338,9 +338,9 @@ app.openapi(getCalendar, async (c) => {
      FROM appointments a
      LEFT JOIN clients cl ON cl.id = a.client_id
      LEFT JOIN staff s ON s.id = a.staff_id
-     WHERE a.scheduled_date >= ? AND a.scheduled_date <= ? AND a.status != 'cancelled'
+     WHERE a.tenant_id = ? AND a.scheduled_date >= ? AND a.scheduled_date <= ? AND a.status != 'cancelled'
      ORDER BY a.start_time ASC`,
-    [start, end],
+    [tenantId(c), start, end],
   );
 
   // Attach services to each appointment
@@ -357,9 +357,9 @@ app.openapi(getCalendar, async (c) => {
   const blocked = await query<Record<string, unknown>>(
     `SELECT b.*, s.name as staff_name FROM blocked_slots b
      LEFT JOIN staff s ON s.id = b.staff_id
-     WHERE b.blocked_date >= ? AND b.blocked_date <= ?
+     WHERE b.tenant_id = ? AND b.blocked_date >= ? AND b.blocked_date <= ?
      ORDER BY b.start_time ASC`,
-    [start, end],
+    [tenantId(c), start, end],
   );
 
   return c.json({ appointments, blocked_slots: blocked }, 200);
@@ -387,8 +387,8 @@ app.openapi(getAppointment, async (c) => {
      FROM appointments a
      LEFT JOIN clients cl ON cl.id = a.client_id
      LEFT JOIN staff s ON s.id = a.staff_id
-     WHERE a.id = ?`,
-    [id],
+     WHERE a.id = ? AND a.tenant_id = ?`,
+    [id, tenantId(c)],
   );
   if (!apt) return c.json({ error: "Not found" }, 404);
 
@@ -437,7 +437,7 @@ const createAppointment = createRoute({
 
 app.openapi(createAppointment, async (c) => {
   const body = c.req.valid("json");
-  const identifier = await nextIdentifier();
+  const identifier = await nextAppointmentIdentifier(tenantId(c));
   const startTime = body.start_time ?? "09:00";
 
   // Calculate total duration and price from services
@@ -447,8 +447,8 @@ app.openapi(createAppointment, async (c) => {
 
   if (serviceIds.length > 0) {
     const svcs = await query<{ duration: number; price: number }>(
-      `SELECT duration, price FROM services WHERE id IN (${serviceIds.map(() => "?").join(",")})`,
-      serviceIds,
+      `SELECT duration, price FROM services WHERE tenant_id = ? AND id IN (${serviceIds.map(() => "?").join(",")})`,
+      [tenantId(c), ...serviceIds],
     );
     totalDuration = svcs.reduce((sum, s) => sum + s.duration, 0);
     totalPrice = svcs.reduce((sum, s) => sum + s.price, 0);
@@ -464,16 +464,16 @@ app.openapi(createAppointment, async (c) => {
 
   // Nothing to contend for when the booking is unassigned.
   if (body.staff_id && !body.allow_conflict) {
-    const conflicts = findConflicts(startTime, endTime, await busyFor(body.staff_id, body.scheduled_date));
+    const conflicts = findConflicts(startTime, endTime, await busyFor(body.staff_id, body.scheduled_date, undefined, tenantId(c)));
     if (conflicts.length > 0) {
-      return c.json({ error: describeConflicts(await staffName(body.staff_id), conflicts), conflicts }, 409);
+      return c.json({ error: describeConflicts(await staffName(body.staff_id, tenantId(c)), conflicts), conflicts }, 409);
     }
   }
 
   const result = await run(
-    `INSERT INTO appointments (identifier, client_id, staff_id, scheduled_date, start_time, end_time, total_price, notes, is_recurring, recurrence_interval)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [identifier, body.client_id, body.staff_id ?? null, body.scheduled_date,
+    `INSERT INTO appointments (tenant_id, identifier, client_id, staff_id, scheduled_date, start_time, end_time, total_price, notes, is_recurring, recurrence_interval)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [tenantId(c), identifier, body.client_id, body.staff_id ?? null, body.scheduled_date,
     startTime, endTime, totalPrice,
     body.notes || "", body.is_recurring || 0, body.recurrence_interval || ""],
   );
@@ -482,11 +482,11 @@ app.openapi(createAppointment, async (c) => {
 
   // Insert appointment services
   for (const svcId of serviceIds) {
-    const svc = await get<{ duration: number; price: number }>("SELECT duration, price FROM services WHERE id = ?", [svcId]);
+    const svc = await get<{ duration: number; price: number }>("SELECT duration, price FROM services WHERE id = ? AND tenant_id = ?", [svcId, tenantId(c)]);
     if (svc) {
       await run(
-        "INSERT INTO appointment_services (appointment_id, service_id, price, duration) VALUES (?, ?, ?, ?)",
-        [aptId, svcId, svc.price, svc.duration],
+        "INSERT INTO appointment_services (tenant_id, appointment_id, service_id, price, duration) VALUES (?, ?, ?, ?, ?)",
+        [tenantId(c), aptId, svcId, svc.price, svc.duration],
       );
     }
   }
@@ -497,8 +497,8 @@ app.openapi(createAppointment, async (c) => {
      FROM appointments a
      LEFT JOIN clients cl ON cl.id = a.client_id
      LEFT JOIN staff s ON s.id = a.staff_id
-     WHERE a.id = ?`,
-    [aptId],
+     WHERE a.id = ? AND a.tenant_id = ?`,
+    [aptId, tenantId(c)],
   );
 
   return c.json({ appointment: apt }, 201);
@@ -538,7 +538,7 @@ app.openapi(updateAppointment, async (c) => {
 
   const existing = await get<{
     staff_id: number | null; scheduled_date: string; start_time: string; end_time: string; status: string;
-  }>("SELECT staff_id, scheduled_date, start_time, end_time, status FROM appointments WHERE id = ?", [id]);
+  }>("SELECT staff_id, scheduled_date, start_time, end_time, status FROM appointments WHERE id = ? AND tenant_id = ?", [id, tenantId(c)]);
   if (!existing) return c.json({ error: "Not found" }, 404);
 
   // Where the appointment lands once this patch is applied.
@@ -571,9 +571,9 @@ app.openapi(updateAppointment, async (c) => {
     if (end <= start) return c.json({ error: "The appointment must end after it starts on the same day" }, 400);
 
     if (status !== "cancelled" && staffId && !allow_conflict) {
-      const conflicts = findConflicts(startTime, endTime, await busyFor(staffId, date, Number(id)));
+      const conflicts = findConflicts(startTime, endTime, await busyFor(staffId, date, Number(id), tenantId(c)));
       if (conflicts.length > 0) {
-        return c.json({ error: describeConflicts(await staffName(staffId), conflicts), conflicts }, 409);
+        return c.json({ error: describeConflicts(await staffName(staffId, tenantId(c)), conflicts), conflicts }, 409);
       }
     }
   }
@@ -581,10 +581,11 @@ app.openapi(updateAppointment, async (c) => {
   const sets: string[] = [];
   const params: unknown[] = [];
   for (const [key, val] of Object.entries(body)) {
+    if (key === "tenant_id") continue; // tenant nunca muda pelo body
     if (val !== undefined) { sets.push(`${key} = ?`); params.push(val); }
   }
   sets.push("updated_at = datetime('now')");
-  await run(`UPDATE appointments SET ${sets.join(", ")} WHERE id = ?`, [...params, id]);
+  await run(`UPDATE appointments SET ${sets.join(", ")} WHERE id = ? AND tenant_id = ?`, [...params, id, tenantId(c)]);
   return c.json({ ok: true }, 200);
 });
 
@@ -598,7 +599,7 @@ const deleteAppointment = createRoute({
 
 app.openapi(deleteAppointment, async (c) => {
   const { id } = c.req.valid("param");
-  await run("DELETE FROM appointments WHERE id = ?", [id]);
+  await run("DELETE FROM appointments WHERE id = ? AND tenant_id = ?", [id, tenantId(c)]);
   return c.json({ ok: true }, 200);
 });
 
@@ -616,7 +617,7 @@ const addAppointmentNote = createRoute({
 app.openapi(addAppointmentNote, async (c) => {
   const { id } = c.req.valid("param");
   const { content } = c.req.valid("json");
-  await run("INSERT INTO appointment_notes (appointment_id, content) VALUES (?, ?)", [id, content]);
+  await run("INSERT INTO appointment_notes (tenant_id, appointment_id, content) VALUES (?, ?, ?)", [tenantId(c), id, content]);
   return c.json({ ok: true }, 201);
 });
 
@@ -629,7 +630,7 @@ const deleteNote = createRoute({
 
 app.openapi(deleteNote, async (c) => {
   const { id } = c.req.valid("param");
-  await run("DELETE FROM appointment_notes WHERE id = ?", [id]);
+  await run("DELETE FROM appointment_notes WHERE id = ? AND tenant_id = ?", [id, tenantId(c)]);
   return c.json({ ok: true }, 200);
 });
 
@@ -659,8 +660,8 @@ app.openapi(listClients, async (c) => {
   const limit = parseInt(q.limit || "50", 10);
   const offset = (page - 1) * limit;
 
-  let where = "WHERE 1=1";
-  const params: unknown[] = [];
+  let where = "WHERE c.tenant_id = ?";
+  const params: unknown[] = [tenantId(c)];
   if (q.search) {
     where += " AND (c.name LIKE ? OR c.email LIKE ? OR c.phone LIKE ?)";
     const s = `%${q.search}%`;
@@ -669,7 +670,7 @@ app.openapi(listClients, async (c) => {
 
   const total = await get<{ count: number }>(`SELECT COUNT(*) as count FROM clients c ${where}`, params);
   const clients = await query<Record<string, unknown>>(
-    `SELECT c.*, (SELECT COUNT(*) FROM appointments WHERE client_id = c.id) as appointment_count
+    `SELECT c.*, (SELECT COUNT(*) FROM appointments WHERE client_id = c.id AND tenant_id = c.tenant_id) as appointment_count
      FROM clients c ${where} ORDER BY c.name ASC LIMIT ? OFFSET ?`,
     [...params, limit, offset],
   );
@@ -689,7 +690,7 @@ const getAllClients = createRoute({
 });
 
 app.openapi(getAllClients, async (c) => {
-  const clients = await query<{ id: number; name: string }>("SELECT id, name FROM clients ORDER BY name ASC");
+  const clients = await query<{ id: number; name: string }>("SELECT id, name FROM clients WHERE tenant_id = ? ORDER BY name ASC", [tenantId(c)]);
   return c.json({ clients }, 200);
 });
 
@@ -708,7 +709,7 @@ const getClient = createRoute({
 
 app.openapi(getClient, async (c) => {
   const { id } = c.req.valid("param");
-  const client = await get<Record<string, unknown>>("SELECT * FROM clients WHERE id = ?", [id]);
+  const client = await get<Record<string, unknown>>("SELECT * FROM clients WHERE id = ? AND tenant_id = ?", [id, tenantId(c)]);
   if (!client) return c.json({ error: "Not found" }, 404);
   const appointments = await query<Record<string, unknown>>(
     `SELECT a.*, s.name as staff_name, s.color as staff_color,
@@ -726,8 +727,8 @@ app.openapi(getClient, async (c) => {
              ORDER BY an.created_at DESC, an.id DESC
              LIMIT 1) as latest_note
      FROM appointments a LEFT JOIN staff s ON s.id = a.staff_id
-     WHERE a.client_id = ? ORDER BY a.scheduled_date DESC LIMIT 50`,
-    [id],
+     WHERE a.client_id = ? AND a.tenant_id = ? ORDER BY a.scheduled_date DESC LIMIT 50`,
+    [id, tenantId(c)],
   );
   return c.json({ client, appointments }, 200);
 });
@@ -749,10 +750,10 @@ const createClient = createRoute({
 app.openapi(createClient, async (c) => {
   const body = c.req.valid("json");
   const result = await run(
-    "INSERT INTO clients (name, email, phone, notes) VALUES (?, ?, ?, ?)",
-    [body.name, body.email || "", body.phone || "", body.notes || ""],
+    "INSERT INTO clients (tenant_id, name, email, phone, notes) VALUES (?, ?, ?, ?, ?)",
+    [tenantId(c), body.name, body.email || "", body.phone || "", body.notes || ""],
   );
-  const client = await get<Record<string, unknown>>("SELECT * FROM clients WHERE id = ?", [result.lastInsertRowid]);
+  const client = await get<Record<string, unknown>>("SELECT * FROM clients WHERE id = ? AND tenant_id = ?", [result.lastInsertRowid, tenantId(c)]);
   return c.json({ client }, 201);
 });
 
@@ -777,11 +778,12 @@ app.openapi(updateClient, async (c) => {
   const sets: string[] = [];
   const params: unknown[] = [];
   for (const [key, val] of Object.entries(body)) {
+    if (key === "tenant_id") continue; // tenant nunca muda pelo body
     if (val !== undefined) { sets.push(`${key} = ?`); params.push(val); }
   }
   if (sets.length > 0) {
     sets.push("updated_at = datetime('now')");
-    await run(`UPDATE clients SET ${sets.join(", ")} WHERE id = ?`, [...params, id]);
+    await run(`UPDATE clients SET ${sets.join(", ")} WHERE id = ? AND tenant_id = ?`, [...params, id, tenantId(c)]);
   }
   return c.json({ ok: true }, 200);
 });
@@ -795,7 +797,7 @@ const deleteClient = createRoute({
 
 app.openapi(deleteClient, async (c) => {
   const { id } = c.req.valid("param");
-  await run("DELETE FROM clients WHERE id = ?", [id]);
+  await run("DELETE FROM clients WHERE id = ? AND tenant_id = ?", [id, tenantId(c)]);
   return c.json({ ok: true }, 200);
 });
 
@@ -819,9 +821,11 @@ app.openapi(listStaff, async (c) => {
             COALESCE(SUM(CASE WHEN a.status = 'completed' THEN 1 ELSE 0 END), 0) as completed_appointment_count,
             COALESCE(SUM(CASE WHEN a.status = 'completed' THEN a.total_price ELSE 0 END), 0) as completed_service_value
      FROM staff s
-     LEFT JOIN appointments a ON a.staff_id = s.id
+     LEFT JOIN appointments a ON a.staff_id = s.id AND a.tenant_id = s.tenant_id
+     WHERE s.tenant_id = ?
      GROUP BY s.id
      ORDER BY s.name ASC`,
+    [tenantId(c)],
   );
   return c.json({ staff }, 200);
 });
@@ -838,7 +842,7 @@ const getAllStaff = createRoute({
 });
 
 app.openapi(getAllStaff, async (c) => {
-  const staff = await query<{ id: number; name: string; color: string }>("SELECT id, name, color FROM staff WHERE active = 1 ORDER BY name ASC");
+  const staff = await query<{ id: number; name: string; color: string }>("SELECT id, name, color FROM staff WHERE tenant_id = ? AND active = 1 ORDER BY name ASC", [tenantId(c)]);
   return c.json({ staff }, 200);
 });
 
@@ -860,10 +864,10 @@ const createStaff = createRoute({
 app.openapi(createStaff, async (c) => {
   const body = c.req.valid("json");
   const result = await run(
-    "INSERT INTO staff (name, email, phone, title, color) VALUES (?, ?, ?, ?, ?)",
-    [body.name, body.email || "", body.phone || "", body.title || "", body.color || "#7c3aed"],
+    "INSERT INTO staff (tenant_id, name, email, phone, title, color) VALUES (?, ?, ?, ?, ?, ?)",
+    [tenantId(c), body.name, body.email || "", body.phone || "", body.title || "", body.color || "#7c3aed"],
   );
-  const staff = await get<Record<string, unknown>>("SELECT * FROM staff WHERE id = ?", [result.lastInsertRowid]);
+  const staff = await get<Record<string, unknown>>("SELECT * FROM staff WHERE id = ? AND tenant_id = ?", [result.lastInsertRowid, tenantId(c)]);
   return c.json({ staff }, 201);
 });
 
@@ -890,10 +894,11 @@ app.openapi(updateStaff, async (c) => {
   const sets: string[] = [];
   const params: unknown[] = [];
   for (const [key, val] of Object.entries(body)) {
+    if (key === "tenant_id") continue; // tenant nunca muda pelo body
     if (val !== undefined) { sets.push(`${key} = ?`); params.push(val); }
   }
   if (sets.length > 0) {
-    await run(`UPDATE staff SET ${sets.join(", ")} WHERE id = ?`, [...params, id]);
+    await run(`UPDATE staff SET ${sets.join(", ")} WHERE id = ? AND tenant_id = ?`, [...params, id, tenantId(c)]);
   }
   return c.json({ ok: true }, 200);
 });
@@ -907,7 +912,7 @@ const deleteStaff = createRoute({
 
 app.openapi(deleteStaff, async (c) => {
   const { id } = c.req.valid("param");
-  await run("DELETE FROM staff WHERE id = ?", [id]);
+  await run("DELETE FROM staff WHERE id = ? AND tenant_id = ?", [id, tenantId(c)]);
   return c.json({ ok: true }, 200);
 });
 
@@ -925,7 +930,7 @@ const listServices = createRoute({
 });
 
 app.openapi(listServices, async (c) => {
-  const services = await query<Record<string, unknown>>("SELECT * FROM services ORDER BY category ASC, name ASC");
+  const services = await query<Record<string, unknown>>("SELECT * FROM services WHERE tenant_id = ? ORDER BY category ASC, name ASC", [tenantId(c)]);
   return c.json({ services }, 200);
 });
 
@@ -948,10 +953,10 @@ const createService = createRoute({
 app.openapi(createService, async (c) => {
   const body = c.req.valid("json");
   const result = await run(
-    "INSERT INTO services (name, description, duration, price, color, category) VALUES (?, ?, ?, ?, ?, ?)",
-    [body.name, body.description || "", body.duration || 60, body.price || 0, body.color || "#6b7280", body.category || ""],
+    "INSERT INTO services (tenant_id, name, description, duration, price, color, category) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    [tenantId(c), body.name, body.description || "", body.duration || 60, body.price || 0, body.color || "#6b7280", body.category || ""],
   );
-  const service = await get<Record<string, unknown>>("SELECT * FROM services WHERE id = ?", [result.lastInsertRowid]);
+  const service = await get<Record<string, unknown>>("SELECT * FROM services WHERE id = ? AND tenant_id = ?", [result.lastInsertRowid, tenantId(c)]);
   return c.json({ service }, 201);
 });
 
@@ -979,10 +984,11 @@ app.openapi(updateService, async (c) => {
   const sets: string[] = [];
   const params: unknown[] = [];
   for (const [key, val] of Object.entries(body)) {
+    if (key === "tenant_id") continue; // tenant nunca muda pelo body
     if (val !== undefined) { sets.push(`${key} = ?`); params.push(val); }
   }
   if (sets.length > 0) {
-    await run(`UPDATE services SET ${sets.join(", ")} WHERE id = ?`, [...params, id]);
+    await run(`UPDATE services SET ${sets.join(", ")} WHERE id = ? AND tenant_id = ?`, [...params, id, tenantId(c)]);
   }
   return c.json({ ok: true }, 200);
 });
@@ -996,7 +1002,7 @@ const deleteService = createRoute({
 
 app.openapi(deleteService, async (c) => {
   const { id } = c.req.valid("param");
-  await run("DELETE FROM services WHERE id = ?", [id]);
+  await run("DELETE FROM services WHERE id = ? AND tenant_id = ?", [id, tenantId(c)]);
   return c.json({ ok: true }, 200);
 });
 
@@ -1035,16 +1041,16 @@ app.openapi(createBlockedSlot, async (c) => {
     const conflicts = findConflicts(
       body.start_time,
       body.end_time,
-      await busyFor(body.staff_id, body.blocked_date),
+      await busyFor(body.staff_id, body.blocked_date, undefined, tenantId(c)),
     );
     if (conflicts.length > 0) {
-      return c.json({ error: describeConflicts(await staffName(body.staff_id), conflicts, "block"), conflicts }, 409);
+      return c.json({ error: describeConflicts(await staffName(body.staff_id, tenantId(c)), conflicts, "block"), conflicts }, 409);
     }
   }
 
   await run(
-    "INSERT INTO blocked_slots (staff_id, blocked_date, start_time, end_time, reason) VALUES (?, ?, ?, ?, ?)",
-    [body.staff_id, body.blocked_date, body.start_time, body.end_time, body.reason || ""],
+    "INSERT INTO blocked_slots (tenant_id, staff_id, blocked_date, start_time, end_time, reason) VALUES (?, ?, ?, ?, ?, ?)",
+    [tenantId(c), body.staff_id, body.blocked_date, body.start_time, body.end_time, body.reason || ""],
   );
   return c.json({ ok: true }, 201);
 });
@@ -1058,7 +1064,7 @@ const deleteBlockedSlot = createRoute({
 
 app.openapi(deleteBlockedSlot, async (c) => {
   const { id } = c.req.valid("param");
-  await run("DELETE FROM blocked_slots WHERE id = ?", [id]);
+  await run("DELETE FROM blocked_slots WHERE id = ? AND tenant_id = ?", [id, tenantId(c)]);
   return c.json({ ok: true }, 200);
 });
 
@@ -1089,8 +1095,8 @@ app.openapi(listProducts, async (c) => {
   const limit = parseInt(q.limit || "50", 10);
   const offset = (page - 1) * limit;
 
-  let where = "WHERE 1=1";
-  const params: unknown[] = [];
+  let where = "WHERE p.tenant_id = ?";
+  const params: unknown[] = [tenantId(c)];
   if (q.search) {
     where += " AND (p.name LIKE ? OR p.brand LIKE ? OR p.sku LIKE ?)";
     const s = `%${q.search}%`;
@@ -1128,11 +1134,11 @@ const createProduct = createRoute({
 app.openapi(createProduct, async (c) => {
   const body = c.req.valid("json");
   const result = await run(
-    "INSERT INTO products (name, brand, category, sku, price, cost, stock, low_stock_alert) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-    [body.name, body.brand || "", body.category || "", body.sku || "",
+    "INSERT INTO products (tenant_id, name, brand, category, sku, price, cost, stock, low_stock_alert) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    [tenantId(c), body.name, body.brand || "", body.category || "", body.sku || "",
     body.price ?? 0, body.cost ?? 0, body.stock ?? 0, body.low_stock_alert ?? 5],
   );
-  const product = await get<Record<string, unknown>>("SELECT * FROM products WHERE id = ?", [result.lastInsertRowid]);
+  const product = await get<Record<string, unknown>>("SELECT * FROM products WHERE id = ? AND tenant_id = ?", [result.lastInsertRowid, tenantId(c)]);
   return c.json({ product }, 201);
 });
 
@@ -1161,11 +1167,12 @@ app.openapi(updateProduct, async (c) => {
   const sets: string[] = [];
   const params: unknown[] = [];
   for (const [key, val] of Object.entries(body)) {
+    if (key === "tenant_id") continue; // tenant nunca muda pelo body
     if (val !== undefined) { sets.push(`${key} = ?`); params.push(val); }
   }
   if (sets.length > 0) {
     sets.push("updated_at = datetime('now')");
-    await run(`UPDATE products SET ${sets.join(", ")} WHERE id = ?`, [...params, id]);
+    await run(`UPDATE products SET ${sets.join(", ")} WHERE id = ? AND tenant_id = ?`, [...params, id, tenantId(c)]);
   }
   return c.json({ ok: true }, 200);
 });
@@ -1179,7 +1186,7 @@ const deleteProduct = createRoute({
 
 app.openapi(deleteProduct, async (c) => {
   const { id } = c.req.valid("param");
-  await run("DELETE FROM products WHERE id = ?", [id]);
+  await run("DELETE FROM products WHERE id = ? AND tenant_id = ?", [id, tenantId(c)]);
   return c.json({ ok: true }, 200);
 });
 
