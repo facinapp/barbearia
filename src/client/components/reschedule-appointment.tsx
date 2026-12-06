@@ -3,9 +3,10 @@ import { useApp } from "../context";
 import type { Appointment } from "../types";
 import { conflictsFrom, describeConflict, type Conflict } from "@/lib/conflicts";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
+import { DateInput, TimeInput } from "./date-input";
+import { formatISODateBR } from "../../shared/format";
 
 export function RescheduleAppointment({ appointment, onClose }: { appointment: Appointment; onClose: () => void }) {
   const { updateAppointment } = useApp();
@@ -56,21 +57,17 @@ export function RescheduleAppointment({ appointment, onClose }: { appointment: A
           submit(false);
         }}>
           <p className="text-sm text-muted-foreground">
-            Atualmente {appointment.scheduled_date}, {appointment.start_time}–{appointment.end_time}
-            {appointment.staff_name ? ` with ${appointment.staff_name}` : " · Sem profissional"}
+            Atualmente {formatISODateBR(appointment.scheduled_date)}, {appointment.start_time}–{appointment.end_time}
+            {appointment.staff_name ? ` com ${appointment.staff_name}` : " · Sem profissional"}
           </p>
           <fieldset disabled={saving} className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="min-w-0 space-y-1.5">
               <Label htmlFor="reschedule-date">Nova data</Label>
-              <Input id="reschedule-date" type="date" required value={date} onChange={(e: Event) => {
-                setDate((e.target as HTMLInputElement).value); clearFeedback();
-              }} />
+              <DateInput id="reschedule-date" ariaLabel="Nova data (dia/mês/ano)" value={date} onChange={(iso) => { setDate(iso); clearFeedback(); }} />
             </div>
             <div className="min-w-0 space-y-1.5">
               <Label htmlFor="reschedule-time">Hora de início</Label>
-              <Input id="reschedule-time" type="time" required value={startTime} onChange={(e: Event) => {
-                setStartTime((e.target as HTMLInputElement).value); clearFeedback();
-              }} />
+              <TimeInput id="reschedule-time" ariaLabel="Hora de início (24 horas)" value={startTime} onChange={(t) => { setStartTime(t); clearFeedback(); }} />
             </div>
           </fieldset>
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

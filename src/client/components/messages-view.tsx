@@ -3,11 +3,11 @@ import { useApp } from "../context";
 import { MessageCircle, Send, Trash2 } from "lucide-preact";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { renderMensagem, waMeLink } from "../../shared/mensagens";
 import { isValidPhoneBR } from "../../shared/format";
+import { DateInput, TimeInput } from "./date-input";
 import type { Mensagem } from "../types";
 
 function formatAgendarPara(value: string): string {
@@ -20,7 +20,8 @@ function formatAgendarPara(value: string): string {
 export function MessagesView() {
   const { clients, mensagens, createMensagem, markEnvioEnviado, deleteMensagem, setError } = useApp();
   const [texto, setTexto] = useState("");
-  const [agendarPara, setAgendarPara] = useState("");
+  const [agendarData, setAgendarData] = useState("");
+  const [agendarHora, setAgendarHora] = useState("");
   const [modo, setModo] = useState<"todos" | "escolher">("todos");
   const [selecionados, setSelecionados] = useState<number[]>([]);
   const [saving, setSaving] = useState(false);
@@ -37,11 +38,13 @@ export function MessagesView() {
     try {
       await createMensagem({
         mensagem: texto.trim(),
-        agendar_para: agendarPara || undefined,
+        // Data e hora em pt-BR, sem depender do locale do celular.
+        agendar_para: agendarData ? `${agendarData}T${agendarHora || "19:00"}` : undefined,
         client_ids: modo === "escolher" ? selecionados : undefined,
       });
       setTexto("");
-      setAgendarPara("");
+      setAgendarData("");
+      setAgendarHora("");
       setSelecionados([]);
       setModo("todos");
     } catch (err) {
@@ -163,13 +166,12 @@ export function MessagesView() {
           </div>
           <div className="space-y-1.5">
             <Label>Enviar depois (opcional)</Label>
-            <Input
-              type="datetime-local"
-              value={agendarPara}
-              onChange={(e) => setAgendarPara((e.target as HTMLInputElement).value)}
-            />
+            <div className="grid grid-cols-2 gap-3">
+              <DateInput ariaLabel="Data para enviar depois (dia/mês/ano)" value={agendarData} onChange={setAgendarData} />
+              <TimeInput ariaLabel="Hora para enviar depois (24 horas)" value={agendarHora} onChange={setAgendarHora} />
+            </div>
             <p className="text-xs text-muted-foreground">
-              Sem data, a mensagem já fica na lista “Para enviar”. Na hora, você toca em Enviar no WhatsApp.
+              Sem data, a mensagem já fica na lista “Para enviar”. Com data e sem hora, vale 19:00. Na hora, você toca em Enviar no WhatsApp.
             </p>
           </div>
           <Button disabled={saving} onClick={handleSalvar}>{saving ? "Salvando..." : "Salvar mensagem"}</Button>

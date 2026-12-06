@@ -7,6 +7,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { CreateAppointment } from "./create-appointment";
+import { DateInput, TimeInput } from "./date-input";
 import { cn } from "@/lib/utils";
 import { packLanes } from "@/lib/overlap";
 import { parseDate, shiftDate, today } from "@/lib/dates";
@@ -161,20 +162,20 @@ export function CalendarView() {
       {showBlockForm && (
         <Card id="calendar-block-time" className="shrink-0">
           <CardContent className="grid grid-cols-2 items-end gap-3 p-4 sm:grid-cols-4 xl:flex xl:flex-wrap">
-            <div className="col-span-2 min-w-0 space-y-1 xl:w-48">
+            <div className="col-span-2 min-w-0 space-y-1 xl:w-64">
               <Label htmlFor="block-staff" className="text-xs">Profissional</Label>
               <select id="block-staff" className="h-11 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm" value={blockStaff} onChange={(e) => { setBlockStaff((e.target as HTMLSelectElement).value); clearBlockConflicts(); }}>
-                <option value="">Selecione o profissional...</option>
+                <option value="">Escolher profissional</option>
                 {staffLookup.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
               </select>
             </div>
             <div className="min-w-0 space-y-1 xl:w-28">
               <Label htmlFor="block-start" className="text-xs">Início</Label>
-              <Input id="block-start" type="time" className="h-11 w-full min-w-0" value={blockStart} onChange={(e) => { setBlockStart((e.target as HTMLInputElement).value); clearBlockConflicts(); }} />
+              <TimeInput id="block-start" ariaLabel="Início do bloqueio (24 horas)" className="h-11 w-full min-w-0" value={blockStart} onChange={(t) => { setBlockStart(t); clearBlockConflicts(); }} />
             </div>
             <div className="min-w-0 space-y-1 xl:w-28">
               <Label htmlFor="block-end" className="text-xs">Fim</Label>
-              <Input id="block-end" type="time" className="h-11 w-full min-w-0" value={blockEnd} onChange={(e) => { setBlockEnd((e.target as HTMLInputElement).value); clearBlockConflicts(); }} />
+              <TimeInput id="block-end" ariaLabel="Fim do bloqueio (24 horas)" className="h-11 w-full min-w-0" value={blockEnd} onChange={(t) => { setBlockEnd(t); clearBlockConflicts(); }} />
             </div>
             <div className="col-span-2 min-w-0 space-y-1 xl:flex-1">
               <Label htmlFor="block-reason" className="text-xs">Motivo</Label>

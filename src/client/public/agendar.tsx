@@ -8,6 +8,7 @@
  */
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { api } from "../api";
+import { DateInput } from "../components/date-input";
 import { formatPhoneBR, formatBRL, isValidPhoneBR } from "../../shared/format";
 import type { Service, Staff } from "../types";
 
@@ -203,12 +204,12 @@ export function Agendar() {
             </div>
 
             <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-stone-500">Com quem?</h2>
-            <div className="mb-5 flex gap-2 overflow-x-auto pb-1">
+            <div className="mb-5 flex flex-wrap gap-2">
               {staff.map((s) => (
                 <button
                   key={s.id}
                   onClick={() => setStaffId(s.id)}
-                  className={`flex min-h-12 shrink-0 items-center gap-2 rounded-full px-4 text-sm font-medium transition-all active:scale-95 ${
+                  className={`flex min-h-12 items-center gap-2 rounded-full px-4 text-sm font-medium transition-all active:scale-95 ${
                     staffId === s.id ? "bg-emerald-700 text-white shadow-md" : "bg-white text-stone-700 shadow-sm"
                   }`}
                 >
@@ -226,12 +227,11 @@ export function Agendar() {
                 <div className="mb-2 flex gap-2">
                   <button onClick={() => setDate(todayStr(0))} className={`min-h-12 flex-1 rounded-2xl text-sm font-semibold transition-all active:scale-95 ${date === todayStr(0) ? "bg-emerald-700 text-white" : "bg-white shadow-sm"}`}>Hoje</button>
                   <button onClick={() => setDate(todayStr(1))} className={`min-h-12 flex-1 rounded-2xl text-sm font-semibold transition-all active:scale-95 ${date === todayStr(1) ? "bg-emerald-700 text-white" : "bg-white shadow-sm"}`}>Amanhã</button>
-                  <input
-                    type="date"
-                    aria-label="Escolher outra data"
+                  <DateInput
+                    ariaLabel="Escolher outra data (dia/mês/ano)"
                     value={date}
-                    onChange={(e) => setDate((e.target as HTMLInputElement).value)}
-                    className="min-h-12 flex-1 rounded-2xl bg-white px-2 text-sm shadow-sm"
+                    onChange={(iso) => setDate(iso)}
+                    className="min-h-12 flex-1 rounded-2xl border-0 bg-white px-3 text-sm shadow-sm"
                   />
                 </div>
                 <p className="mb-4 text-center text-xs text-stone-500">{dateLabelBR(date)}</p>

@@ -119,7 +119,7 @@ export function ClientDetail() {
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="text-xs text-muted-foreground">{apt.scheduled_date} às {apt.start_time}</p>
+                      <p className="text-xs text-muted-foreground">{formatISODateBR(apt.scheduled_date)} às {apt.start_time}</p>
                       <p className="font-medium">{apt.service_names || "—"}</p>
                       {apt.latest_note && <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{apt.latest_note}</p>}
                     </div>
@@ -152,7 +152,7 @@ export function ClientDetail() {
                 {appointments.map((apt) => (
                   <TableRow key={apt.id} className="cursor-pointer" onClick={() => navigate(`/appointments/${apt.id}`)}>
                     <TableCell className="min-w-52">
-                      <p className="text-xs text-muted-foreground">{apt.scheduled_date} às {apt.start_time}</p>
+                      <p className="text-xs text-muted-foreground">{formatISODateBR(apt.scheduled_date)} às {apt.start_time}</p>
                       <p className="font-medium">{apt.service_names || "—"}</p>
                       {apt.latest_note && <p className="mt-1 line-clamp-2 max-w-md text-xs text-muted-foreground">{apt.latest_note}</p>}
                     </TableCell>

@@ -9,7 +9,7 @@ import { Separator } from "@/components/ui/separator";
 import { StatusBadge } from "./status-badge";
 import { RescheduleAppointment } from "./reschedule-appointment";
 import { conflictsFrom, conflictSentence } from "@/lib/conflicts";
-import { formatBRL } from "../../shared/format";
+import { formatBRL, formatISODateBR } from "../../shared/format";
 
 export function AppointmentDetail() {
   const {
@@ -65,7 +65,7 @@ export function AppointmentDetail() {
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
                   <Label className="flex items-center gap-1.5 text-xs text-muted-foreground"><Clock className="h-3 w-3" /> Data e hora</Label>
-                  <p className="text-sm font-medium">{apt.scheduled_date} às {apt.start_time}–{apt.end_time}</p>
+                  <p className="text-sm font-medium">{formatISODateBR(apt.scheduled_date)} às {apt.start_time}–{apt.end_time}</p>
                   <Button variant="outline" size="sm" className="px-2" onClick={() => setRescheduling(true)}>Remarcar</Button>
                 </div>
                 <div className="space-y-1">

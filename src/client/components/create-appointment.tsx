@@ -3,12 +3,12 @@ import { useApp } from "../context";
 import { X, TriangleAlert } from "lucide-preact";
 import { conflictsFrom, describeConflict, type Conflict } from "@/lib/conflicts";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { today } from "@/lib/dates";
+import { DateInput, TimeInput } from "./date-input";
 import { formatBRL } from "../../shared/format";
 
 interface Props {
@@ -78,11 +78,11 @@ export function CreateAppointment({ onClose, defaultDate, defaultClientId, defau
           <DialogTitle>Novo agendamento</DialogTitle>
         </DialogHeader>
         <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label>Cliente *</Label>
               <select className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" value={clientId} onChange={(e) => setClientId((e.target as HTMLSelectElement).value)}>
-                <option value="">Selecione o cliente...</option>
+                <option value="">Escolher cliente</option>
                 {clientLookup.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             </div>
@@ -97,11 +97,11 @@ export function CreateAppointment({ onClose, defaultDate, defaultClientId, defau
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label>Data</Label>
-              <Input type="date" value={date} onChange={(e) => { setDate((e.target as HTMLInputElement).value); setConflicts(null); }} />
+              <DateInput ariaLabel="Data do agendamento (dia/mês/ano)" value={date} onChange={(iso) => { setDate(iso); setConflicts(null); }} />
             </div>
             <div className="space-y-1.5">
               <Label>Hora de início</Label>
-              <Input type="time" value={startTime} onChange={(e) => { setStartTime((e.target as HTMLInputElement).value); setConflicts(null); }} />
+              <TimeInput ariaLabel="Hora de início (24 horas)" value={startTime} onChange={(t) => { setStartTime(t); setConflicts(null); }} />
             </div>
           </div>
 
