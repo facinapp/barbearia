@@ -1,11 +1,8 @@
 /** Lembrete e confirmação por WhatsApp — só link `wa.me`, sem API paga. */
-import { digitsOnly } from "../../shared/format.ts";
+import { waMeLink } from "../../shared/mensagens.ts";
 
 export function buildWhatsAppLink(phone: string, message: string): string {
-  let digits = digitsOnly(phone);
-  // wa.me exige DDI; número brasileiro sem DDI ganha o 55.
-  if (digits.length === 10 || digits.length === 11) digits = `55${digits}`;
-  return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
+  return waMeLink(phone, message);
 }
 
 export function reminderMessage(opts: {

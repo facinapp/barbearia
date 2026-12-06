@@ -103,6 +103,28 @@ CREATE TABLE IF NOT EXISTS products (
   updated_at TEXT DEFAULT (datetime('now'))
 );
 
+-- Mensagens por WhatsApp (disparo manual via wa.me — o app nunca envia
+-- sozinho; o dono toca e o WhatsApp abre no celular dele, com a mensagem
+-- pronta). Uma mensagem + um envio por cliente, com status próprio.
+CREATE TABLE IF NOT EXISTS mensagens_agendadas (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tenant_id TEXT NOT NULL DEFAULT 'default',
+  mensagem TEXT NOT NULL,
+  agendar_para TEXT DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'para_enviar',
+  created_at TEXT DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS mensagem_envios (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tenant_id TEXT NOT NULL DEFAULT 'default',
+  mensagem_id INTEGER NOT NULL REFERENCES mensagens_agendadas(id) ON DELETE CASCADE,
+  client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  status TEXT NOT NULL DEFAULT 'para_enviar',
+  enviado_em TEXT DEFAULT '',
+  created_at TEXT DEFAULT (datetime('now'))
+);
+
 -- Auto-incrementing identifier counter
 CREATE TABLE IF NOT EXISTS _meta (
   key TEXT PRIMARY KEY,
@@ -132,3 +154,6 @@ CREATE INDEX IF NOT EXISTS idx_blocked_slots_tenant ON blocked_slots(tenant_id, 
 CREATE INDEX IF NOT EXISTS idx_products_tenant ON products(tenant_id);
 CREATE INDEX IF NOT EXISTS idx_products_category ON products(category);
 CREATE INDEX IF NOT EXISTS idx_services_category ON services(category);
+CREATE INDEX IF NOT EXISTS idx_mensagens_tenant ON mensagens_agendadas(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_mensagem_envios_tenant ON mensagem_envios(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_mensagem_envios_mensagem ON mensagem_envios(mensagem_id);

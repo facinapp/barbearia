@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { formatPhoneBR, isValidPhoneBR } from "../../shared/format";
 
 export function CreateClient({ onClose }: { onClose: () => void }) {
   const { addClient, setError } = useApp();
@@ -16,6 +17,7 @@ export function CreateClient({ onClose }: { onClose: () => void }) {
 
   const handleSubmit = async () => {
     if (!name.trim()) { setError("O nome é obrigatório"); return; }
+    if (!isValidPhoneBR(phone)) { setError("Informe o telefone com DDD, ex.: (11) 99999-9999"); return; }
     setSaving(true);
     try {
       await addClient({ name: name.trim(), email, phone, notes });
@@ -38,15 +40,20 @@ export function CreateClient({ onClose }: { onClose: () => void }) {
             <Label>Nome *</Label>
             <Input value={name} onChange={(e) => setName((e.target as HTMLInputElement).value)} placeholder="Nome completo" />
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label>E-mail</Label>
-              <Input type="email" value={email} onChange={(e) => setEmail((e.target as HTMLInputElement).value)} placeholder="email@example.com" />
-            </div>
-            <div className="space-y-1.5">
-              <Label>Telefone</Label>
-              <Input value={phone} onChange={(e) => setPhone((e.target as HTMLInputElement).value)} placeholder="(11) 99999-9999" />
-            </div>
+          <div className="space-y-1.5">
+            <Label>WhatsApp *</Label>
+            <Input
+              type="tel"
+              inputMode="tel"
+              value={phone}
+              onChange={(e) => setPhone(formatPhoneBR((e.target as HTMLInputElement).value))}
+              placeholder="(11) 99999-9999"
+            />
+            <p className="text-xs text-muted-foreground">É por aqui que você fala com o cliente — lembretes e mensagens vão para esse número.</p>
+          </div>
+          <div className="space-y-1.5">
+            <Label>E-mail (opcional)</Label>
+            <Input type="email" value={email} onChange={(e) => setEmail((e.target as HTMLInputElement).value)} placeholder="Se tiver, senão deixe vazio" />
           </div>
           <div className="space-y-1.5">
             <Label>Observações</Label>

@@ -1,4 +1,4 @@
-export type View = "dashboard" | "calendar" | "appointments" | "clients" | "staff" | "services";
+export type View = "dashboard" | "calendar" | "appointments" | "clients" | "staff" | "services" | "messages";
 
 export type AppointmentStatus = "booked" | "confirmed" | "in_progress" | "completed" | "cancelled" | "no_show";
 
@@ -127,6 +127,26 @@ export interface PaginatedState {
 export interface ClientLookup {
   id: number;
   name: string;
+}
+
+/** Um envio de mensagem por WhatsApp para um cliente. */
+export interface MensagemEnvio {
+  id: number;
+  client_id: number;
+  client_name: string;
+  client_phone: string;
+  status: string;
+  enviado_em: string;
+}
+
+/** Mensagem salva para disparo manual via wa.me (o app nunca envia sozinho). */
+export interface Mensagem {
+  id: number;
+  mensagem: string;
+  agendar_para: string;
+  status: string;
+  created_at: string;
+  envios: MensagemEnvio[];
 }
 
 export interface StaffLookup {

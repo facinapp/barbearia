@@ -3,7 +3,7 @@ import { api } from "../api";
 import { today } from "../lib/dates";
 import type {
   Appointment, Client, Staff, Service, Product, BlockedSlot, Stats, PaginatedState,
-  ClientLookup, StaffLookup,
+  ClientLookup, StaffLookup, Mensagem,
 } from "../types";
 import type { AppContextValue } from "../context";
 
@@ -44,6 +44,9 @@ export function useAppState(isAgent: boolean, navigate: (to: string) => void): A
   // Lookups
   const [clientLookup, setClientLookup] = useState<ClientLookup[]>([]);
   const [staffLookup, setStaffLookup] = useState<StaffLookup[]>([]);
+
+  // Mensagens por WhatsApp
+  const [mensagens, setMensagens] = useState<Mensagem[]>([]);
 
   // ── Fetch helpers ──
 
@@ -102,6 +105,11 @@ export function useAppState(isAgent: boolean, navigate: (to: string) => void): A
     setStaffLookup(s.staff);
   }, []);
 
+  const fetchMensagens = useCallback(async () => {
+    const data = await api<{ mensagens: Mensagem[] }>("GET", "/api/mensagens");
+    setMensagens(data.mensagens);
+  }, []);
+
   // ── Initial load ──
 
   useEffect(() => {
@@ -117,6 +125,7 @@ export function useAppState(isAgent: boolean, navigate: (to: string) => void): A
           fetchServices(),
           fetchProducts(productsPag, ""),
           fetchLookups(),
+          fetchMensagens(),
         ]);
       } catch (err) {
         setError((err as Error).message);
@@ -313,6 +322,23 @@ export function useAppState(isAgent: boolean, navigate: (to: string) => void): A
     await fetchStats();
   }, [productsPag, productsSearch, fetchProducts, fetchStats]);
 
+  // ── Mensagens por WhatsApp ──
+
+  const createMensagem = useCallback(async (data: { mensagem: string; agendar_para?: string; client_ids?: number[] }) => {
+    await api("POST", "/api/mensagens", data);
+    await fetchMensagens();
+  }, [fetchMensagens]);
+
+  const markEnvioEnviado = useCallback(async (mensagemId: number, envioId: number) => {
+    await api("POST", `/api/mensagens/${mensagemId}/envios/${envioId}/enviado`, {});
+    await fetchMensagens();
+  }, [fetchMensagens]);
+
+  const deleteMensagem = useCallback(async (id: number) => {
+    await api("DELETE", `/api/mensagens/${id}`);
+    await fetchMensagens();
+  }, [fetchMensagens]);
+
   return {
     navigate, isAgent, stats,
     appointments, appointmentsPag, setAppointmentsPage, appointmentsSearch, setAppointmentsSearch,
@@ -329,6 +355,7 @@ export function useAppState(isAgent: boolean, navigate: (to: string) => void): A
     products, productsPag, setProductsPage, productsSearch, setProductsSearch,
     addProduct, updateProduct, deleteProduct,
     clientLookup, staffLookup,
+    mensagens, createMensagem, markEnvioEnviado, deleteMensagem,
     loading, error, setError,
   };
 }

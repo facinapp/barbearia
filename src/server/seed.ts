@@ -14,34 +14,34 @@ type ClientSeed = [id: number, name: string, email: string, phone: string];
 type ProductSeed = [id: number, name: string, brand: string, category: string, price: number, cost: number, stock: number];
 
 const STAFF: StaffSeed[] = [
-  [1, "Alex", "alex@example.com", "Senior Stylist", "#3b82f6"],
-  [2, "Jordan", "jordan@example.com", "Therapist", "#10b981"],
-  [3, "Sam", "sam@example.com", "Specialist", "#f59e0b"],
-  [4, "Taylor", "taylor@example.com", "Junior Stylist", "#8b5cf6"],
+  [1, "Carlos", "", "Barbeiro — Dono", "#3b82f6"],
+  [2, "Rafael", "", "Barbeiro", "#10b981"],
+  [3, "Lucas", "", "Barbeiro", "#f59e0b"],
+  [4, "Diego", "", "Aprendiz", "#8b5cf6"],
 ];
 
-// Generic so they work across verticals.
+// Serviços de barbearia brasileira, com preço real em R$.
 const SERVICES: ServiceSeed[] = [
-  [1, "Standard Session", "Standard appointment", 60, 50, "#3b82f6", "General"],
-  [2, "Quick Service", "Short appointment", 30, 30, "#10b981", "General"],
-  [3, "Premium Session", "Extended premium service", 90, 85, "#8b5cf6", "Premium"],
-  [4, "Express Touch-up", "Quick 15-minute service", 15, 20, "#f59e0b", "Express"],
-  [5, "Consultation", "Initial consultation", 30, 0, "#6b7280", "General"],
-  [6, "Package Deal", "Multiple services bundled", 120, 120, "#ec4899", "Premium"],
+  [1, "Corte + Barba", "Corte social com barba desenhada na navalha e toalha quente.", 60, 50, "#10b981", "Combo"],
+  [2, "Corte Social", "Corte clássico na tesoura e na máquina, finalizado com pomada.", 30, 35, "#3b82f6", "Corte"],
+  [3, "Barba Completa", "Barba desenhada na navalha, toalha quente e óleo finalizador.", 30, 25, "#8b5cf6", "Barba"],
+  [4, "Sobrancelha", "Sobrancelha alinhada na navalha, desenho limpo.", 15, 15, "#f59e0b", "Acabamento"],
+  [5, "Pigmentação", "Pigmentação da barba e do cabelo para disfarçar falhas.", 30, 20, "#6b7280", "Acabamento"],
+  [6, "Dia de Noivo", "Corte + barba + sobrancelha + bebida gelada: o pacote completo para o grande dia.", 120, 120, "#ec4899", "Combo"],
 ];
 
 const CLIENTS: ClientSeed[] = [
-  [1, "Jamie Rivera", "jamie@example.com", "555-0101"],
-  [2, "Casey Morgan", "casey@example.com", "555-0102"],
-  [3, "Riley Chen", "riley@example.com", "555-0103"],
-  [4, "Dakota Smith", "dakota@example.com", "555-0104"],
+  [1, "João Silva", "", "(11) 99999-0001"],
+  [2, "Pedro Santos", "", "(11) 99999-0002"],
+  [3, "Lucas Oliveira", "", "(11) 99999-0003"],
+  [4, "Rafael Costa", "", "(11) 99999-0004"],
 ];
 
 const PRODUCTS: ProductSeed[] = [
-  [1, "Professional Shampoo", "ProCare", "Hair Care", 24.99, 12.0, 25],
-  [2, "Styling Gel", "ProCare", "Styling", 15.99, 7.5, 40],
-  [3, "Moisturizing Cream", "SkinLux", "Skin Care", 32.99, 16.0, 18],
-  [4, "Essential Oil Set", "AromaPlus", "Wellness", 45.99, 22.0, 12],
+  [1, "Pomada Modeladora", "Forte", "Modelagem", 29.9, 12.0, 25],
+  [2, "Shampoo", "Clássica", "Cabelo", 24.9, 10.0, 40],
+  [3, "Óleo para Barba", "Clássica", "Barba", 34.9, 15.0, 18],
+  [4, "Balm para Barba", "Forte", "Barba", 27.9, 12.0, 12],
 ];
 
 let seeded = false;

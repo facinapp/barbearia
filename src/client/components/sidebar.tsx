@@ -2,7 +2,7 @@ import { AppNav } from "@clawnify/app/client";
 import { useEffect, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { useApp } from "../context";
-import { Scissors, Menu, LayoutDashboard, CalendarDays, Clock, Users, UserCog, Sparkles } from "lucide-preact";
+import { Scissors, Menu, LayoutDashboard, CalendarDays, Clock, Users, UserCog, Sparkles, MessageCircle } from "lucide-preact";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
@@ -17,6 +17,7 @@ const navItems: { view: View; path: string; label: string; icon: typeof LayoutDa
   { view: "clients", path: "/clients", label: "Clientes", icon: Users },
   { view: "staff", path: "/staff", label: "Profissionais", icon: UserCog },
   { view: "services", path: "/services", label: "Serviços", icon: Sparkles },
+  { view: "messages", path: "/messages", label: "Mensagens", icon: MessageCircle },
 ];
 
 function SidebarContent({ currentView, onNavigate, card }: { currentView: View; onNavigate?: () => void; card?: ComponentChildren }) {
@@ -91,7 +92,7 @@ export function Sidebar({ currentView }: { currentView: View }) {
 
   // One <AppNav>: inside Clawnify the dashboard draws this navigation, and
   // anywhere else the salon's own sidebar below is drawn from it.
-  const icons = ["home", "calendar-days", "clock", "users", "users", "sparkles"];
+  const icons = ["home", "calendar-days", "clock", "users", "users", "sparkles", "message-circle"];
   return <AppNav title="Facin Barbearia" icon="calendar-days" active={currentView}
     groups={[{ items: navItems.map((item, index) => ({
       id: item.view, label: item.label, href: item.path, icon: icons[index],

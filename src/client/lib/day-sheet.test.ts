@@ -14,17 +14,17 @@ function appointment(patch: Partial<Appointment> = {}): Appointment {
     start_time: "10:00",
     end_time: "11:00",
     total_price: 65,
-    notes: "Prefers a quiet appointment",
+    notes: "Prefere um horário tranquilo",
     is_recurring: 0,
     recurrence_interval: "",
-    client_name: "Jamie Rivera",
-    client_phone: "555-0100",
-    staff_name: "Maya Chen",
+    client_name: "João Silva",
+    client_phone: "(11) 99999-0001",
+    staff_name: "Carlos",
     appointment_services: [{
       id: 1,
       appointment_id: 1,
       service_id: 1,
-      service_name: "Cut, style",
+      service_name: "Corte + Barba",
       price: 65,
       duration: 60,
     }],
@@ -38,11 +38,11 @@ function blocked(patch: Partial<BlockedSlot> = {}): BlockedSlot {
   return {
     id: 1,
     staff_id: 1,
-    staff_name: "Maya Chen",
+    staff_name: "Carlos",
     blocked_date: "2026-09-26",
     start_time: "09:00",
     end_time: "09:30",
-    reason: "Team meeting",
+    reason: "Reunião da equipe",
     created_at: "2026-09-01 09:00:00",
     ...patch,
   };
@@ -54,9 +54,9 @@ test("a day sheet includes blocked time and full appointment details in time ord
 
   assert.equal(lines.length, 3);
   assert.match(lines[1], /"09:00","09:30","Horário bloqueado"/);
-  assert.match(lines[1], /"Team meeting"$/);
-  assert.match(lines[2], /"APT-1","Maya Chen","Jamie Rivera","555-0100"/);
-  assert.match(lines[2], /"Cut, style","Confirmado","Prefers a quiet appointment"$/);
+  assert.match(lines[1], /"Reunião da equipe"$/);
+  assert.match(lines[2], /"APT-1","Carlos","João Silva","\(11\) 99999-0001"/);
+  assert.match(lines[2], /"Corte \+ Barba","Confirmado","Prefere um horário tranquilo"$/);
 });
 
 test("an empty day still exports a useful header row", () => {

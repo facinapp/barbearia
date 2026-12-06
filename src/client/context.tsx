@@ -2,7 +2,7 @@ import { createContext } from "preact";
 import { useContext } from "preact/hooks";
 import type {
   Appointment, Client, Staff, Service, Product, BlockedSlot, Stats, PaginatedState,
-  ClientLookup, StaffLookup,
+  ClientLookup, StaffLookup, Mensagem,
 } from "./types";
 
 export interface AppContextValue {
@@ -84,6 +84,12 @@ export interface AppContextValue {
   // Lookups
   clientLookup: ClientLookup[];
   staffLookup: StaffLookup[];
+
+  // Mensagens por WhatsApp (disparo manual via wa.me)
+  mensagens: Mensagem[];
+  createMensagem: (data: { mensagem: string; agendar_para?: string; client_ids?: number[] }) => Promise<void>;
+  markEnvioEnviado: (mensagemId: number, envioId: number) => Promise<void>;
+  deleteMensagem: (id: number) => Promise<void>;
 
   loading: boolean;
   error: string | null;

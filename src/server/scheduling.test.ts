@@ -2,9 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { toMinutes, overlaps, findConflicts, describeConflicts, type Busy } from "./scheduling.ts";
 
-const appt = (start_time: string, end_time: string, label = "Jamie Rivera"): Busy =>
+const appt = (start_time: string, end_time: string, label = "João Silva"): Busy =>
   ({ kind: "appointment", start_time, end_time, label });
-const block = (start_time: string, end_time: string, label = "Lunch"): Busy =>
+const block = (start_time: string, end_time: string, label = "Almoço"): Busy =>
   ({ kind: "blocked", start_time, end_time, label });
 
 test("toMinutes reads wall clock, and rejects nonsense", () => {
@@ -71,20 +71,20 @@ test("a stored row that does not run forwards is skipped, not thrown on", () => 
 });
 
 test("the message tells the caller what is in the way and how to proceed", () => {
-  const msg = describeConflicts("Alex", [appt("10:00", "11:00", "Jamie Rivera")]);
-  assert.match(msg, /Alex está ocupado em 10:00-11:00 \(Jamie Rivera\)/);
+  const msg = describeConflicts("Carlos", [appt("10:00", "11:00", "João Silva")]);
+  assert.match(msg, /Carlos está ocupado em 10:00-11:00 \(João Silva\)/);
   assert.match(msg, /allow_conflict/);
 });
 
 test("the message names the explicit override action for blocked time", () => {
-  const msg = describeConflicts("Alex", [appt("10:00", "11:00", "Jamie Rivera")], "block");
+  const msg = describeConflicts("Carlos", [appt("10:00", "11:00", "João Silva")], "block");
   assert.match(msg, /allow_conflict: true para bloquear mesmo assim/);
 });
 
 test("time blocked off reads as unavailable rather than booked", () => {
-  assert.match(describeConflicts("Alex", [block("13:00", "14:00", "Lunch")]), /indisponível em 13:00-14:00 \(Lunch\)/);
+  assert.match(describeConflicts("Carlos", [block("13:00", "14:00", "Almoço")]), /indisponível em 13:00-14:00 \(Almoço\)/);
   // Mixed causes fall back to the stronger word.
-  assert.match(describeConflicts("Alex", [block("13:00", "14:00"), appt("14:00", "15:00")]), /ocupado/);
+  assert.match(describeConflicts("Carlos", [block("13:00", "14:00"), appt("14:00", "15:00")]), /ocupado/);
 });
 
 test("the message survives a staff member with no name on file", () => {

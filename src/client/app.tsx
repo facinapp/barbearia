@@ -12,6 +12,7 @@ import { ClientList } from "./components/client-list";
 import { ClientDetail } from "./components/client-detail";
 import { StaffList } from "./components/staff-list";
 import { ServiceList } from "./components/service-list";
+import { MessagesView } from "./components/messages-view";
 import { ErrorBanner } from "./components/error-banner";
 
 export function App() {
@@ -47,6 +48,7 @@ export function App() {
       case "clients": return <ClientList />;
       case "staff": return <StaffList />;
       case "services": return <ServiceList />;
+      case "messages": return <MessagesView />;
       default: return <Dashboard />;
     }
   };

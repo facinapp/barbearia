@@ -15,6 +15,7 @@ const VIEW_ROUTES: Record<string, View> = {
   "staff": "staff",
   "services": "services",
   "products": "products",
+  "messages": "messages",
 };
 
 function parseRoute(path: string): RouteState {

@@ -78,7 +78,7 @@ test("pix: payload BR Code válido, com valor do serviço e sem inventar preço"
 test("whatsapp: link wa.me com mensagem em pt-BR", () => {
   const link = buildWhatsAppLink("(11) 99999-8888", reminderMessage({
     shopName: "Barbearia Teste", clientName: "Carlos", serviceName: "Corte",
-    staffName: "Alex", date: "2027-01-15", startTime: "10:00",
+    staffName: "Carlos", date: "2027-01-15", startTime: "10:00",
   }));
   assert.ok(link.startsWith("https://wa.me/5511999998888?text="));
   assert.match(decodeURIComponent(link), /Carlos/);
@@ -111,7 +111,7 @@ test("agendar: lista serviços e profissionais do tenant", async (t) => {
   const services = await call("GET", "/api/public/servicos");
   assert.equal(services.status, 200);
   assert.ok(services.body.services.length >= 1);
-  const standard = services.body.services.find((s: { name: string }) => s.name === "Standard Session");
+  const standard = services.body.services.find((s: { name: string }) => s.name === "Corte + Barba");
   assert.equal(standard?.price, 50);
   assert.equal(standard?.duration, 60);
   const staff = await call("GET", "/api/public/profissionais");

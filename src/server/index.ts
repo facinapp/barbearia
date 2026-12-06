@@ -7,6 +7,8 @@ import { nextAppointmentIdentifier } from "./lib/identifiers.js";
 import { tenantMiddleware } from "./routes/tenancy.js";
 import { registerPublicRoutes } from "./routes/public.js";
 import { registerOwnerRoutes } from "./routes/owner.js";
+import { isValidPhoneBR } from "../shared/format.ts";
+import { registerMensagensRoutes } from "./routes/mensagens.js";
 
 type Env = { Bindings: { DB: D1Database } };
 
@@ -25,9 +27,11 @@ app.use("*", async (_c, next) => {
   await next();
 });
 
-// Rotas facin: agenda pública (/agendar) e dono (caixa do dia, login).
+// Rotas facin: agenda pública (/agendar), dono (caixa do dia, login) e
+// mensagens por WhatsApp (disparo manual via wa.me).
 registerPublicRoutes(app);
 registerOwnerRoutes(app);
+registerMensagensRoutes(app);
 
 // ── Shared Schemas ─────────────────────────────────────────────────
 
@@ -744,11 +748,19 @@ const createClient = createRoute({
       notes: z.string().optional(),
     }) } } },
   },
-  responses: { 201: { description: "Created", content: { "application/json": { schema: z.object({ client: ClientSchema }) } } } },
+  responses: {
+    201: { description: "Created", content: { "application/json": { schema: z.object({ client: ClientSchema }) } } },
+    400: { description: "Telefone inválido", content: { "application/json": { schema: ErrorSchema } } },
+  },
 });
 
 app.openapi(createClient, async (c) => {
   const body = c.req.valid("json");
+  // Telefone é o contato do cliente — e-mail é opcional. Sem telefone válido,
+  // não há como avisar o cliente nem mandar mensagem no WhatsApp.
+  if (!isValidPhoneBR(body.phone || "")) {
+    return c.json({ error: "Informe o telefone do cliente com DDD." }, 400);
+  }
   const result = await run(
     "INSERT INTO clients (tenant_id, name, email, phone, notes) VALUES (?, ?, ?, ?, ?)",
     [tenantId(c), body.name, body.email || "", body.phone || "", body.notes || ""],
@@ -858,11 +870,17 @@ const createStaff = createRoute({
       color: z.string().optional(),
     }) } } },
   },
-  responses: { 201: { description: "Created", content: { "application/json": { schema: z.object({ staff: StaffSchema }) } } } },
+  responses: {
+    201: { description: "Created", content: { "application/json": { schema: z.object({ staff: StaffSchema }) } } },
+    400: { description: "Telefone inválido", content: { "application/json": { schema: ErrorSchema } } },
+  },
 });
 
 app.openapi(createStaff, async (c) => {
   const body = c.req.valid("json");
+  if (!isValidPhoneBR(body.phone || "")) {
+    return c.json({ error: "Informe o telefone do profissional com DDD." }, 400);
+  }
   const result = await run(
     "INSERT INTO staff (tenant_id, name, email, phone, title, color) VALUES (?, ?, ?, ?, ?, ?)",
     [tenantId(c), body.name, body.email || "", body.phone || "", body.title || "", body.color || "#7c3aed"],

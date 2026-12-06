@@ -44,7 +44,7 @@ export function StaffList() {
                     </div>
                     <p className="text-sm text-muted-foreground">{s.title || "Sem cargo definido"}</p>
                     {(s.email || s.phone) && (
-                      <p className="break-words text-sm text-muted-foreground">{[s.email, s.phone].filter(Boolean).join(" · ")}</p>
+                      <p className="break-words text-sm text-muted-foreground">{[s.phone, s.email].filter(Boolean).join(" · ")}</p>
                     )}
                   </div>
                 </div>
@@ -93,7 +93,7 @@ export function StaffList() {
                             <span className="font-medium">{s.name}</span>
                             {!s.active && <span className="rounded-md bg-secondary px-2 py-0.5 text-sm text-secondary-foreground">Inativo</span>}
                           </div>
-                          <p className="text-sm text-muted-foreground">{s.email || s.phone || "Sem contato"}</p>
+                          <p className="text-sm text-muted-foreground">{s.phone || s.email || "Sem contato"}</p>
                         </div>
                       </div>
                     </TableCell>

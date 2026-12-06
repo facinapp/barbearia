@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { formatPhoneBR, isValidPhoneBR } from "../../shared/format";
 
 const COLORS = ["#3b82f6", "#10b981", "#f59e0b", "#8b5cf6", "#ec4899", "#ef4444", "#14b8a6", "#f97316"];
 
@@ -18,6 +19,7 @@ export function CreateStaff({ onClose }: { onClose: () => void }) {
 
   const handleSubmit = async () => {
     if (!name.trim()) { setError("O nome é obrigatório"); return; }
+    if (!isValidPhoneBR(phone)) { setError("Informe o telefone com DDD, ex.: (11) 99999-9999"); return; }
     setSaving(true);
     try {
       await addStaff({ name: name.trim(), email, phone, title, color });
@@ -44,15 +46,19 @@ export function CreateStaff({ onClose }: { onClose: () => void }) {
             <Label>Cargo</Label>
             <Input value={title} onChange={(e) => setTitle((e.target as HTMLInputElement).value)} placeholder="ex.: Barbeiro sênior" />
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label>E-mail</Label>
-              <Input type="email" value={email} onChange={(e) => setEmail((e.target as HTMLInputElement).value)} />
-            </div>
-            <div className="space-y-1.5">
-              <Label>Telefone</Label>
-              <Input value={phone} onChange={(e) => setPhone((e.target as HTMLInputElement).value)} />
-            </div>
+          <div className="space-y-1.5">
+            <Label>WhatsApp *</Label>
+            <Input
+              type="tel"
+              inputMode="tel"
+              value={phone}
+              onChange={(e) => setPhone(formatPhoneBR((e.target as HTMLInputElement).value))}
+              placeholder="(11) 99999-9999"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label>E-mail (opcional)</Label>
+            <Input type="email" value={email} onChange={(e) => setEmail((e.target as HTMLInputElement).value)} placeholder="Se tiver, senão deixe vazio" />
           </div>
           <div className="space-y-1.5">
             <Label>Cor</Label>

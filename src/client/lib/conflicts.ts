@@ -19,7 +19,7 @@ export function conflictsFrom(err: unknown): Conflict[] | null {
   return (err.body as { conflicts?: Conflict[] }).conflicts ?? [];
 }
 
-/** `"10:00–11:00 reservado para Jamie Rivera"`, ou o motivo do bloqueio. */
+/** `"10:00–11:00 reservado para João Silva"`, ou o motivo do bloqueio. */
 export function describeConflict(c: Conflict): string {
   return `${c.start_time}–${c.end_time} ${c.kind === "blocked" ? c.label : `reservado para ${c.label}`}`;
 }

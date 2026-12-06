@@ -1,6 +1,6 @@
 import { useState } from "preact/hooks";
 import { useApp } from "../context";
-import { ArrowLeft, Trash2, Save, Mail, Phone, Plus } from "lucide-preact";
+import { ArrowLeft, Trash2, Save, Mail, Phone, Plus, MessageCircle } from "lucide-preact";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -9,10 +9,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { StatusBadge } from "./status-badge";
 import { CreateAppointment } from "./create-appointment";
-import { formatBRL } from "../../shared/format";
+import { formatBRL, formatPhoneBR, isValidPhoneBR } from "../../shared/format";
+import { waMeLink } from "../../shared/mensagens";
 
 export function ClientDetail() {
-  const { selectedClient: client, selectedClientAppointments: appointments, navigate, updateClient, deleteClient } = useApp();
+  const { selectedClient: client, selectedClientAppointments: appointments, navigate, updateClient, deleteClient, setError } = useApp();
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(client?.name || "");
   const [email, setEmail] = useState(client?.email || "");
@@ -23,6 +24,7 @@ export function ClientDetail() {
   if (!client) return null;
 
   const handleSave = async () => {
+    if (!isValidPhoneBR(phone)) { setError("Informe o telefone com DDD, ex.: (11) 99999-9999"); return; }
     await updateClient(client.id, { name, email, phone, notes });
     setEditing(false);
   };
@@ -65,22 +67,33 @@ export function ClientDetail() {
             {editing ? (
               <>
                 <div className="space-y-1.5"><Label>Nome</Label><Input value={name} onChange={(e) => setName((e.target as HTMLInputElement).value)} /></div>
-                <div className="space-y-1.5"><Label>E-mail</Label><Input value={email} onChange={(e) => setEmail((e.target as HTMLInputElement).value)} /></div>
-                <div className="space-y-1.5"><Label>Telefone</Label><Input value={phone} onChange={(e) => setPhone((e.target as HTMLInputElement).value)} /></div>
+                <div className="space-y-1.5">
+                  <Label>WhatsApp *</Label>
+                  <Input type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(formatPhoneBR((e.target as HTMLInputElement).value))} />
+                </div>
+                <div className="space-y-1.5"><Label>E-mail (opcional)</Label><Input value={email} onChange={(e) => setEmail((e.target as HTMLInputElement).value)} /></div>
                 <div className="space-y-1.5"><Label>Observações</Label><Textarea rows={3} value={notes} onChange={(e) => setNotes((e.target as HTMLTextAreaElement).value)} /></div>
               </>
             ) : (
               <>
+                {client.phone && (() => {
+                  const link = waMeLink(client.phone, `Oi ${client.name.split(" ")[0]}, tudo bem? Aqui é da barbearia.`);
+                  return link ? (
+                    <a href={link} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 text-sm font-medium text-primary hover:underline">
+                      <MessageCircle className="h-3.5 w-3.5" />
+                      {client.phone}
+                    </a>
+                  ) : (
+                    <div className="flex items-center gap-2 text-sm">
+                      <Phone className="h-3.5 w-3.5 text-muted-foreground" />
+                      {client.phone}
+                    </div>
+                  );
+                })()}
                 {client.email && (
                   <div className="flex items-center gap-2 text-sm">
                     <Mail className="h-3.5 w-3.5 text-muted-foreground" />
                     {client.email}
-                  </div>
-                )}
-                {client.phone && (
-                  <div className="flex items-center gap-2 text-sm">
-                    <Phone className="h-3.5 w-3.5 text-muted-foreground" />
-                    {client.phone}
                   </div>
                 )}
                 {client.notes && <p className="text-sm text-muted-foreground">{client.notes}</p>}
