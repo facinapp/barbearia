@@ -10,6 +10,13 @@ import { StatusBadge } from "./status-badge";
 import { RescheduleAppointment } from "./reschedule-appointment";
 import { conflictsFrom, conflictSentence } from "@/lib/conflicts";
 import { formatBRL, formatISODateBR } from "../../shared/format";
+import { FORMAS_PAGAMENTO } from "../types";
+
+const ROTULO_FORMA: Record<string, string> = {
+  pix: "Pix",
+  dinheiro: "Dinheiro",
+  cartao: "Cartão",
+};
 
 export function AppointmentDetail() {
   const {
@@ -18,6 +25,9 @@ export function AppointmentDetail() {
   } = useApp();
   const [noteText, setNoteText] = useState("");
   const [rescheduling, setRescheduling] = useState(false);
+  // Concluir pede a forma de pagamento antes de salvar — sem ela não há caixa.
+  const [showPagamento, setShowPagamento] = useState(false);
+  const [formaPagamento, setFormaPagamento] = useState("");
 
   if (!apt) return null;
 
@@ -33,7 +43,25 @@ export function AppointmentDetail() {
     }
   };
 
-  const handleStatusChange = (status: string) => save({ status } as Partial<typeof apt>);
+  const handleStatusChange = (status: string) => {
+    if (status === "completed" && apt.status !== "completed") {
+      // Concluir pede a forma de pagamento antes de salvar.
+      setFormaPagamento(apt.forma_pagamento || "");
+      setShowPagamento(true);
+      return;
+    }
+    setShowPagamento(false);
+    save({ status } as Partial<typeof apt>);
+  };
+
+  const handleConcluir = async () => {
+    if (!formaPagamento) {
+      setError("Escolha como o cliente pagou: Pix, dinheiro ou cartão.");
+      return;
+    }
+    setShowPagamento(false);
+    await save({ status: "completed", forma_pagamento: formaPagamento } as Partial<typeof apt>);
+  };
   const handleStaffChange = (staffId: string) => save({ staff_id: staffId ? parseInt(staffId) : null } as Partial<typeof apt>);
 
   const handleAddNote = async () => {
@@ -100,7 +128,37 @@ export function AppointmentDetail() {
               <div className="space-y-1">
                 <Label className="flex items-center gap-1.5 text-xs text-muted-foreground"><DollarSign className="h-3 w-3" /> Total</Label>
                 <p className="text-lg font-bold">{formatBRL(apt.total_price)}</p>
+                {apt.status === "completed" && apt.forma_pagamento && (
+                  <p className="text-sm text-muted-foreground">
+                    Pago via {ROTULO_FORMA[apt.forma_pagamento] ?? apt.forma_pagamento}
+                    {apt.comissao_valor !== undefined && apt.comissao_valor > 0 && (
+                      <> · comissão {formatBRL(apt.comissao_valor)}</>
+                    )}
+                  </p>
+                )}
               </div>
+              {showPagamento && (
+                <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4">
+                  <p className="mb-3 text-sm font-semibold">Como o cliente pagou?</p>
+                  <div className="mb-3 flex flex-wrap gap-2">
+                    {FORMAS_PAGAMENTO.map((f) => (
+                      <button
+                        key={f.valor}
+                        onClick={() => setFormaPagamento(f.valor)}
+                        className={`min-h-11 rounded-full px-4 text-sm font-medium transition-all active:scale-95 ${
+                          formaPagamento === f.valor ? "bg-emerald-700 text-white shadow-md" : "bg-white shadow-sm"
+                        }`}
+                      >
+                        {f.rotulo}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex gap-2">
+                    <Button onClick={handleConcluir}>Concluir atendimento</Button>
+                    <Button variant="outline" onClick={() => setShowPagamento(false)}>Voltar</Button>
+                  </div>
+                </div>
+              )}
               {apt.notes && (
                 <div className="space-y-1">
                   <Label className="text-xs text-muted-foreground">Observações</Label>

@@ -14,8 +14,16 @@ interface CaixaDoDia {
   quantidade: number;
   valor_concluido: number;
   por_status: { status: string; quantidade: number }[];
+  por_forma_pagamento: { forma_pagamento: string; quantidade: number; valor: number }[];
+  comissoes: { staff_id: number; staff_name: string; comissao: number }[];
   proximos: { id: number; start_time: string; client_name: string; staff_name: string; total_price: number }[];
 }
+
+const ROTULO_FORMA: Record<string, string> = {
+  pix: "Pix",
+  dinheiro: "Dinheiro",
+  cartao: "Cartão",
+};
 
 export function Dashboard() {
   const { stats, navigate, calendarAppointments } = useApp();
@@ -60,14 +68,31 @@ export function Dashboard() {
                 )}
               </div>
             </div>
-            <div className="ml-auto flex gap-2">
+            <div className="ml-auto flex flex-wrap gap-2">
               {caixa.por_status.map((s) => (
                 <span key={s.status} className="rounded-full bg-white px-3 py-1 text-xs font-medium shadow-sm">
                   {statusLabel(s.status)}: {s.quantidade}
                 </span>
               ))}
+              {(caixa.por_forma_pagamento ?? []).map((f) => (
+                <span key={f.forma_pagamento} className="rounded-full bg-emerald-700 px-3 py-1 text-xs font-medium text-white shadow-sm">
+                  {ROTULO_FORMA[f.forma_pagamento] ?? f.forma_pagamento}: {formatBRL(f.valor)}
+                </span>
+              ))}
             </div>
           </CardContent>
+          {(caixa.comissoes ?? []).length > 0 && (
+            <CardContent className="border-t border-emerald-100 px-5 py-3">
+              <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Comissões de hoje</p>
+              <div className="mt-1 flex flex-wrap gap-x-5 gap-y-1">
+                {caixa.comissoes.map((c) => (
+                  <span key={c.staff_id} className="text-sm">
+                    {c.staff_name}: <strong className="text-emerald-800">{formatBRL(c.comissao)}</strong>
+                  </span>
+                ))}
+              </div>
+            </CardContent>
+          )}
         </Card>
       )}
 

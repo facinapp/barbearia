@@ -1,9 +1,10 @@
 import { useState, useCallback, useEffect } from "preact/hooks";
 import { api } from "../api";
+import { ownerLogout } from "../lib/auth";
 import { today } from "../lib/dates";
 import type {
   Appointment, Client, Staff, Service, Product, BlockedSlot, Stats, PaginatedState,
-  ClientLookup, StaffLookup, Mensagem,
+  ClientLookup, StaffLookup, Mensagem, Settings, Folga,
 } from "../types";
 import type { AppContextValue } from "../context";
 
@@ -47,6 +48,10 @@ export function useAppState(isAgent: boolean, navigate: (to: string) => void): A
 
   // Mensagens por WhatsApp
   const [mensagens, setMensagens] = useState<Mensagem[]>([]);
+
+  // Configurações da barbearia
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [folgas, setFolgas] = useState<Folga[]>([]);
 
   // ── Fetch helpers ──
 
@@ -110,6 +115,16 @@ export function useAppState(isAgent: boolean, navigate: (to: string) => void): A
     setMensagens(data.mensagens);
   }, []);
 
+  const fetchSettings = useCallback(async () => {
+    const data = await api<{ settings: Settings }>("GET", "/api/settings");
+    setSettings(data.settings);
+  }, []);
+
+  const fetchFolgas = useCallback(async () => {
+    const data = await api<{ folgas: Folga[] }>("GET", "/api/settings/folgas");
+    setFolgas(data.folgas);
+  }, []);
+
   // ── Initial load ──
 
   useEffect(() => {
@@ -126,6 +141,8 @@ export function useAppState(isAgent: boolean, navigate: (to: string) => void): A
           fetchProducts(productsPag, ""),
           fetchLookups(),
           fetchMensagens(),
+          fetchSettings(),
+          fetchFolgas(),
         ]);
       } catch (err) {
         setError((err as Error).message);
@@ -339,8 +356,30 @@ export function useAppState(isAgent: boolean, navigate: (to: string) => void): A
     await fetchMensagens();
   }, [fetchMensagens]);
 
+  // ── Configurações ──
+
+  const saveSettings = useCallback(async (data: Partial<Settings>) => {
+    const res = await api<{ settings: Settings }>("PUT", "/api/settings", data);
+    setSettings(res.settings);
+  }, []);
+
+  const addFolga = useCallback(async (staffId: number, diaSemana: number) => {
+    await api("POST", "/api/settings/folgas", { staff_id: staffId, dia_semana: diaSemana });
+    await fetchFolgas();
+  }, [fetchFolgas]);
+
+  const deleteFolga = useCallback(async (id: number) => {
+    await api("DELETE", `/api/settings/folgas/${id}`);
+    await fetchFolgas();
+  }, [fetchFolgas]);
+
+  const logout = useCallback(() => {
+    ownerLogout();
+    window.location.href = "/login";
+  }, []);
+
   return {
-    navigate, isAgent, stats,
+    navigate, logout, isAgent, stats,
     appointments, appointmentsPag, setAppointmentsPage, appointmentsSearch, setAppointmentsSearch,
     appointmentsStatusFilter, setAppointmentsStatusFilter,
     addAppointment, updateAppointment, deleteAppointment,
@@ -356,6 +395,7 @@ export function useAppState(isAgent: boolean, navigate: (to: string) => void): A
     addProduct, updateProduct, deleteProduct,
     clientLookup, staffLookup,
     mensagens, createMensagem, markEnvioEnviado, deleteMensagem,
+    settings, saveSettings, folgas, addFolga, deleteFolga,
     loading, error, setError,
   };
 }

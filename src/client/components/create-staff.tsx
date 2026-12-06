@@ -14,15 +14,21 @@ export function CreateStaff({ onClose }: { onClose: () => void }) {
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [title, setTitle] = useState("");
+  const [comissao, setComissao] = useState("");
   const [color, setColor] = useState(COLORS[0]);
   const [saving, setSaving] = useState(false);
 
   const handleSubmit = async () => {
     if (!name.trim()) { setError("O nome é obrigatório"); return; }
     if (!isValidPhoneBR(phone)) { setError("Informe o telefone com DDD, ex.: (11) 99999-9999"); return; }
+    const comissaoNum = comissao.trim() === "" ? 0 : Number(comissao.replace(",", "."));
+    if (!Number.isFinite(comissaoNum) || comissaoNum < 0 || comissaoNum > 100) {
+      setError("A comissão precisa ser um número de 0 a 100.");
+      return;
+    }
     setSaving(true);
     try {
-      await addStaff({ name: name.trim(), email, phone, title, color });
+      await addStaff({ name: name.trim(), email, phone, title, color, comissao_percent: comissaoNum });
       onClose();
     } catch (err) {
       setError((err as Error).message);
@@ -59,6 +65,19 @@ export function CreateStaff({ onClose }: { onClose: () => void }) {
           <div className="space-y-1.5">
             <Label>E-mail (opcional)</Label>
             <Input type="email" value={email} onChange={(e) => setEmail((e.target as HTMLInputElement).value)} placeholder="Se tiver, senão deixe vazio" />
+          </div>
+          <div className="space-y-1.5">
+            <Label>Comissão %</Label>
+            <Input
+              type="number"
+              inputMode="decimal"
+              min={0}
+              max={100}
+              value={comissao}
+              onChange={(e) => setComissao((e.target as HTMLInputElement).value)}
+              placeholder="Ex.: 30"
+            />
+            <p className="text-xs text-muted-foreground">% do valor concluído que vai para o profissional. 0 = sem comissão.</p>
           </div>
           <div className="space-y-1.5">
             <Label>Cor</Label>

@@ -6,20 +6,21 @@ Base: fork de [clawnify/OpenSalon](https://github.com/clawnify/OpenSalon) (MIT, 
 
 ## O que já tem
 
-- **Agenda pública `/agendar`** — 3 passos, um por tela: 1 Serviço · 2 Horário · 3 Seus dados. Só nome + telefone, sem conta. Sucesso com lembrete no WhatsApp (`wa.me`) e Pix copia-e-cola.
-- **Painel do dono** — Hoje em primeiro lugar, com **Caixa do dia** em um card (total concluído, quantidade, próximos 3 horários), agenda por profissional, clientes, profissionais e serviços — tudo em pt-BR.
+- **Agenda pública `/agendar`** — 3 passos, um por tela: 1 Serviço · 2 Horário · 3 Seus dados. Só nome + telefone, sem conta. Sucesso com lembrete no WhatsApp (`wa.me`) e Pix copia-e-cola. O cliente pode escolher **vários serviços** (preço e duração somados), **"Qualquer profissional"** (o servidor aloca quem estiver livre) e, em "Meus horários", **cancelar e remarcar** pelo WhatsApp + código (ex. `APT-1`).
+- **Painel do dono** — Hoje em primeiro lugar, com **Caixa do dia** em um card (total concluído, quantidade, próximos 3 horários, fechamento por forma de pagamento e comissão de cada barbeiro no dia), agenda por profissional, clientes, profissionais e serviços — tudo em pt-BR.
 - **Anti-conflito** — o mesmo profissional não é agendado duas vezes no mesmo horário (409 com o conflito), exceto com override explícito do dono.
 - **`tenant_id` em todas as tabelas** — toda query é filtrada pelo tenant do pedido; token de uma barbearia não abre outra. O contador de identificadores (`APT-123`) é por tenant.
-- **Auth do dono (JWT por produto)** — `POST /api/owner/login` com PIN; o segredo (`FACIN_JWT_SECRET`) é um por Worker/produto. Sem segredo configurado, as rotas do dono operam em modo piloto (sem bloqueio).
+- **Login do dono (tela + guarda de rota)** — todas as rotas do painel exigem token JWT; sem token, volta ao login. `/agendar` continua público. Botão "Sair" no sidebar.
+- **Primeira entrada (sem PIN)** — a tela de login oferece "Criar PIN de acesso" (uma única vez). O PIN é guardado SÓ como hash (sal + SHA-256) na tabela `owner_auth` do D1 e o segredo JWT é gerado pelo servidor. Também dá para usar `FACIN_OWNER_PIN` + `FACIN_JWT_SECRET` no ambiente (prioridade). Sem nada configurado, o painel opera em modo piloto (aberto). **Nunca inventar PIN/segredo.**
+- **Configurações (`/settings`)** — nome da barbearia, WhatsApp da loja, endereço, horários por dia da semana (domingo fechado por padrão, editável), intervalo entre atendimentos, antecedência mínima e folgas por barbeiro. `/agendar` lê essas configurações (horários reais, dias fechados, dados da loja).
+- **Forma de pagamento + comissão** — concluir um agendamento exige forma de pagamento (Pix, dinheiro, cartão). Cada profissional tem % de comissão configurável; na conclusão o servidor trava a comissão (total × %).
 - **Pix** — BR Code gerado no servidor, valor sempre do cadastro do serviço. Sem `FACIN_PIX_CHAVE`, o Pix não aparece.
 
 ## O que falta
 
 - Nome da barbearia, número do WhatsApp e chave Pix de verdade (variáveis de ambiente — ver abaixo).
-- Renomear os dados de exemplo (serviços/profissionais em inglês) para o português da barbearia, no painel.
-- Login do dono com PIN em produção (`FACIN_OWNER_PIN` + `FACIN_JWT_SECRET`).
-- D1 `db-barbearia` em staging na conta Cloudflare `usefacin` (decisão separada — nada de deploy aqui).
 - WhatsApp automático (hoje é link `wa.me`, sem API paga).
+- Fase 3: confirmação/lembrete automático, retenção (clube, sinal, venda de produtos) e página comercial.
 
 ## Como rodar local
 
@@ -48,11 +49,14 @@ pnpm build    # build de produção da UI
 src/server/
   index.ts            # app Hono + rotas do dono (todas filtradas por tenant_id)
   schema.sql          # DDL, tenant_id em todas as tabelas + índices (tenant_id, …)
-  routes/public.ts    # /api/public/* — serviços, profissionais, disponibilidade, agendar
-  routes/owner.ts     # /api/caixa-do-dia, /api/owner/login
+  routes/public.ts    # /api/public/* — serviços, profissionais, disponibilidade, agendar, meus horários
+  routes/owner.ts     # /api/caixa-do-dia, /api/owner/login|setup|status|me
+  routes/settings.ts  # /api/settings, /api/settings/folgas, /api/public/loja
   routes/tenancy.ts   # middleware que resolve o tenant do pedido
   lib/tenancy.ts      # resolução do tenant (contexto > env > header > default)
-  lib/auth.ts         # JWT HMAC-SHA256 do dono
+  lib/auth.ts         # guarda do dono + credencial (env ou D1)
+  lib/owner-crypto.ts # JWT HMAC-SHA256 + hash do PIN (puro, sem banco)
+  lib/settings.ts     # configurações da loja + expediente + folgas
   lib/pix.ts          # BR Code copia-e-cola + CRC16
   lib/whatsapp.ts     # links wa.me (lembrete / confirmação)
   lib/identifiers.ts  # APT-123, contador por tenant

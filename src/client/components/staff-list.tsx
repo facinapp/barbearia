@@ -20,7 +20,7 @@ export function StaffList() {
         </Button>
       </div>
       <p className="max-w-2xl text-sm text-muted-foreground">
-        Visitas concluídas e valor de serviços agendados no total. O valor de serviços não é pagamento recebido, gorjeta, comissão nem ganho líquido.
+        Visitas concluídas e valor de serviços agendados no total. O valor de serviços não é pagamento recebido nem ganho líquido — a comissão é o % de cada profissional sobre o valor concluído.
       </p>
 
       {showCreate && <CreateStaff onClose={() => setShowCreate(false)} />}
@@ -48,10 +48,11 @@ export function StaffList() {
                     )}
                   </div>
                 </div>
-                <dl className="mt-4 grid grid-cols-3 gap-4 border-t pt-4">
+                <dl className="mt-4 grid grid-cols-4 gap-4 border-t pt-4">
                   <div><dt className="text-sm text-muted-foreground">Agendamentos</dt><dd className="font-semibold tabular-nums">{s.appointment_count || 0}</dd></div>
                   <div><dt className="text-sm text-muted-foreground">Concluídos</dt><dd className="font-semibold tabular-nums">{s.completed_appointment_count || 0}</dd></div>
                   <div><dt className="text-sm text-muted-foreground">Valor de serviços</dt><dd className="font-semibold tabular-nums">{formatBRL(s.completed_service_value || 0)}</dd></div>
+                  <div><dt className="text-sm text-muted-foreground">Comissão</dt><dd className="font-semibold tabular-nums">{(s.comissao_percent ?? 0).toString().replace(".", ",")}%</dd></div>
                 </dl>
                 <div className="mt-4 grid grid-cols-2 gap-2">
                   <Button variant="outline" className="min-h-11" onClick={() => updateStaff(s.id, { active: s.active ? 0 : 1 })}>
@@ -74,12 +75,13 @@ export function StaffList() {
                   <TableHead className="w-24 text-right">Agendamentos</TableHead>
                   <TableHead className="w-24 text-right">Concluídos</TableHead>
                   <TableHead className="w-36 text-right">Valor de serviços</TableHead>
+                  <TableHead className="w-24 text-right">Comissão</TableHead>
                   <TableHead className="w-44" />
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {staffMembers.length === 0 && (
-                  <TableRow><TableCell colSpan={6} className="py-12 text-center text-muted-foreground">Nenhum profissional ainda</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={7} className="py-12 text-center text-muted-foreground">Nenhum profissional ainda</TableCell></TableRow>
                 )}
                 {staffMembers.map((s) => (
                   <TableRow key={s.id}>
@@ -101,6 +103,7 @@ export function StaffList() {
                     <TableCell className="text-right tabular-nums">{s.appointment_count || 0}</TableCell>
                     <TableCell className="text-right tabular-nums">{s.completed_appointment_count || 0}</TableCell>
                     <TableCell className="text-right font-medium tabular-nums">{formatBRL(s.completed_service_value || 0)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{(s.comissao_percent ?? 0).toString().replace(".", ",")}%</TableCell>
                     <TableCell>
                       <div className="flex justify-end gap-2">
                         <Button variant="outline" size="sm" onClick={() => updateStaff(s.id, { active: s.active ? 0 : 1 })}>

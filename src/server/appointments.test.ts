@@ -68,7 +68,9 @@ test("a deliberate overlap can be edited, checked in, completed, and cancelled",
   const id = body.appointment.id;
   assert.equal((await update(id, { notes: "Quiet appointment", total_price: 45 })).status, 200);
   for (const status of ["checked_in", "completed", "cancelled"]) {
-    assert.equal((await update(id, { status })).status, 200, status);
+    // Concluir exige forma de pagamento (fase 2).
+    const patch = status === "completed" ? { status, forma_pagamento: "pix" } : { status };
+    assert.equal((await update(id, patch)).status, 200, status);
   }
   assert.equal(db.prepare("SELECT status FROM appointments WHERE id = ?").get(id)?.status, "cancelled");
   assert.equal((await update(id, { status: "booked" })).status, 409, "restoring occupies the slot again");
@@ -201,7 +203,7 @@ test("client history summarizes services and the latest service note", async (t)
 test("staff totals separate completed booked value from every other appointment", async (t) => {
   const { create, update, call } = await setup(t);
   const completed = await create();
-  await update(completed.body.appointment.id, { status: "completed", total_price: 72.5 });
+  await update(completed.body.appointment.id, { status: "completed", forma_pagamento: "pix", total_price: 72.5 });
 
   const cancelled = await create({ start_time: "11:00" });
   await update(cancelled.body.appointment.id, { status: "cancelled", total_price: 100 });

@@ -7,7 +7,7 @@ import { formatPhoneBR, isValidPhoneBR, formatBRL } from "../shared/format.ts";
 import { buildPixPayload, validatePixPayload } from "./lib/pix.ts";
 import { buildWhatsAppLink, reminderMessage } from "./lib/whatsapp.ts";
 import { resolveTenantId, DEFAULT_TENANT } from "./lib/tenancy.ts";
-import { signOwnerToken, verifyOwnerToken } from "./lib/auth.ts";
+import { signOwnerToken, verifyOwnerToken } from "./lib/owner-crypto.ts";
 
 // Bundle das rotas reais (mesmo padrão de appointments.test.ts).
 const require = createRequire(import.meta.url);
@@ -195,10 +195,14 @@ test("tenant: agendamento com header de outro tenant não aparece no default", a
 test("caixa do dia: soma só o concluído de hoje e lista os próximos 3", async (t) => {
   const { call } = await setup(t);
   const today = new Date().toISOString().split("T")[0];
-  const created = await call("POST", "/api/public/agendamentos", BOOK({ data: today, horario: "10:00" }));
+  // Criado pela rota do dono (a rota pública respeita antecedência
+  // mínima e expediente — agendar "hoje" à noite sempre daria 400).
+  const created = await call("POST", "/api/appointments", {
+    client_id: 1, staff_id: 1, scheduled_date: today, start_time: "10:00", service_ids: [1],
+  });
   assert.equal(created.status, 201);
   // Primeiro agendamento do banco novo: id 1.
-  assert.equal((await call("PUT", "/api/appointments/1", { status: "completed" })).status, 200);
+  assert.equal((await call("PUT", "/api/appointments/1", { status: "completed", forma_pagamento: "pix" })).status, 200);
   const caixa = await call("GET", "/api/caixa-do-dia");
   assert.equal(caixa.status, 200);
   assert.equal(caixa.body.data, today);

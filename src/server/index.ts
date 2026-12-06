@@ -7,8 +7,10 @@ import { nextAppointmentIdentifier } from "./lib/identifiers.js";
 import { tenantMiddleware } from "./routes/tenancy.js";
 import { registerPublicRoutes } from "./routes/public.js";
 import { registerOwnerRoutes } from "./routes/owner.js";
+import { registerSettingsRoutes } from "./routes/settings.js";
 import { isValidPhoneBR } from "../shared/format.ts";
 import { registerMensagensRoutes } from "./routes/mensagens.js";
+import { requireOwner } from "./lib/auth.js";
 
 type Env = { Bindings: { DB: D1Database } };
 
@@ -27,10 +29,31 @@ app.use("*", async (_c, next) => {
   await next();
 });
 
+// Guarda do dono: TUDO em /api/* exige token do dono, EXCETO a agenda
+// pública, o login/setup/status e o OpenAPI (só o formato das rotas).
+// Sem PIN configurado em nenhuma fonte, requireOwner deixa passar
+// (modo piloto); a partir do momento em que o PIN existe, o painel
+// inteiro — leitura, escrita e exclusão — fica atrás do login.
+app.use("*", async (c: any, next: () => Promise<void>) => {
+  const path: string = c.req.path || "";
+  if (!path.startsWith("/api/")) { await next(); return; }
+  const aberto =
+    path.startsWith("/api/public/") ||
+    path === "/api/owner/login" ||
+    path === "/api/owner/setup" ||
+    path === "/api/owner/status" ||
+    path === "/api/openapi.json";
+  if (aberto) { await next(); return; }
+  const denied = await requireOwner(c, tenantId(c));
+  if (denied) return denied;
+  await next();
+});
+
 // Rotas facin: agenda pública (/agendar), dono (caixa do dia, login) e
 // mensagens por WhatsApp (disparo manual via wa.me).
 registerPublicRoutes(app);
 registerOwnerRoutes(app);
+registerSettingsRoutes(app);
 registerMensagensRoutes(app);
 
 // ── Shared Schemas ─────────────────────────────────────────────────
@@ -67,6 +90,7 @@ const StaffSchema = z.object({
   title: z.string(),
   color: z.string(),
   active: z.number().int(),
+  comissao_percent: z.number().optional().describe("Comissão do profissional em % sobre o valor concluído; 0 = sem comissão"),
   appointment_count: z.number().int().optional(),
   completed_appointment_count: z.number().int().optional(),
   completed_service_value: z.number().optional().describe("Sum of booked prices for completed appointments; not payments, tips, commission, or take-home pay"),
@@ -111,6 +135,8 @@ const AppointmentSchema = z.object({
   start_time: z.string(),
   end_time: z.string(),
   total_price: z.number(),
+  forma_pagamento: z.string().optional().describe("Como o cliente pagou ao concluir: pix, dinheiro ou cartao"),
+  comissao_valor: z.number().optional().describe("Comissão do profissional neste atendimento, travada na conclusão"),
   notes: z.string(),
   is_recurring: z.number().int(),
   recurrence_interval: z.string(),
@@ -522,6 +548,7 @@ const updateAppointment = createRoute({
       start_time: z.string().optional(),
       end_time: z.string().optional(),
       total_price: z.number().optional(),
+      forma_pagamento: z.string().optional().openapi({ description: "Obrigatória ao concluir: pix, dinheiro ou cartao." }),
       notes: z.string().optional(),
       allow_conflict: z.boolean().optional().openapi({
         description: "Move the appointment even though the staff member is already busy then.",
@@ -542,7 +569,8 @@ app.openapi(updateAppointment, async (c) => {
 
   const existing = await get<{
     staff_id: number | null; scheduled_date: string; start_time: string; end_time: string; status: string;
-  }>("SELECT staff_id, scheduled_date, start_time, end_time, status FROM appointments WHERE id = ? AND tenant_id = ?", [id, tenantId(c)]);
+    total_price: number; forma_pagamento: string;
+  }>("SELECT staff_id, scheduled_date, start_time, end_time, status, total_price, forma_pagamento FROM appointments WHERE id = ? AND tenant_id = ?", [id, tenantId(c)]);
   if (!existing) return c.json({ error: "Não encontrado" }, 404);
 
   // Where the appointment lands once this patch is applied.
@@ -582,10 +610,27 @@ app.openapi(updateAppointment, async (c) => {
     }
   }
 
+  // Concluir cobra a forma de pagamento — sem ela não há caixa de verdade.
+  // A comissão é travada aqui, com o % do profissional naquele momento.
+  const completing = status === "completed";
+  if (completing) {
+    const forma = (body as Record<string, unknown>).forma_pagamento ?? existing.forma_pagamento;
+    if (typeof forma !== "string" || !["pix", "dinheiro", "cartao"].includes(forma)) {
+      return c.json({ error: "Informe a forma de pagamento para concluir: Pix, dinheiro ou cartão." }, 400);
+    }
+    (body as Record<string, unknown>).forma_pagamento = forma;
+    const staffRow = staffId
+      ? await get<{ comissao_percent: number }>("SELECT comissao_percent FROM staff WHERE id = ? AND tenant_id = ?", [staffId, tenantId(c)])
+      : null;
+    const percent = staffRow?.comissao_percent ?? 0;
+    (body as Record<string, unknown>).comissao_valor = Math.round(existing.total_price * (percent / 100) * 100) / 100;
+  }
+
   const sets: string[] = [];
   const params: unknown[] = [];
   for (const [key, val] of Object.entries(body)) {
     if (key === "tenant_id") continue; // tenant nunca muda pelo body
+    if (key === "comissao_valor" && !completing) continue; // comissão só o servidor calcula, na conclusão
     if (val !== undefined) { sets.push(`${key} = ?`); params.push(val); }
   }
   sets.push("updated_at = datetime('now')");
@@ -868,6 +913,7 @@ const createStaff = createRoute({
       phone: z.string().optional(),
       title: z.string().optional(),
       color: z.string().optional(),
+      comissao_percent: z.number().min(0).max(100).optional(),
     }) } } },
   },
   responses: {
@@ -882,8 +928,8 @@ app.openapi(createStaff, async (c) => {
     return c.json({ error: "Informe o telefone do profissional com DDD." }, 400);
   }
   const result = await run(
-    "INSERT INTO staff (tenant_id, name, email, phone, title, color) VALUES (?, ?, ?, ?, ?, ?)",
-    [tenantId(c), body.name, body.email || "", body.phone || "", body.title || "", body.color || "#7c3aed"],
+    "INSERT INTO staff (tenant_id, name, email, phone, title, color, comissao_percent) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    [tenantId(c), body.name, body.email || "", body.phone || "", body.title || "", body.color || "#7c3aed", body.comissao_percent ?? 0],
   );
   const staff = await get<Record<string, unknown>>("SELECT * FROM staff WHERE id = ? AND tenant_id = ?", [result.lastInsertRowid, tenantId(c)]);
   return c.json({ staff }, 201);
@@ -900,6 +946,7 @@ const updateStaff = createRoute({
       phone: z.string().optional(),
       title: z.string().optional(),
       color: z.string().optional(),
+      comissao_percent: z.number().min(0).max(100).optional(),
       active: z.number().int().optional(),
     }) } } },
   },

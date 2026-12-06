@@ -3,12 +3,24 @@
  *
  * GET  /api/public/servicos        serviços ativos do tenant
  * GET  /api/public/profissionais   profissionais ativos do tenant
- * GET  /api/public/disponibilidade?data=&profissional_id=&servico_id=
- * POST /api/public/agendamentos    cria cliente (nome + telefone) + agendamento
+ * GET  /api/public/disponibilidade?data=&profissional_id=&servico_ids=
+ *      Horários do dia segundo as configurações da loja (expediente,
+ *      dia fechado, intervalo, antecedência mínima) e as folgas do
+ *      profissional. profissional_id=0 (ou ausente) = "Qualquer
+ *      profissional": o horário vale se ALGUM profissional livre existir.
+ * POST /api/public/agendamentos    cria cliente (nome + telefone) +
+ *      agendamento com 1 ou mais serviços; profissional_id null/0 aloca
+ *      quem estiver livre no horário.
+ * POST /api/public/meus-agendamentos  { telefone, codigo } -> o agendamento
+ *      do cliente (buscar pelo WhatsApp + código APT-N)
+ * POST /api/public/agendamentos/{codigo}/cancelar   { telefone }
+ * POST /api/public/agendamentos/{codigo}/remarcar   { telefone, data,
+ *      horario, profissional_id? }
  *
  * Preço nunca é inventado: vem do cadastro do serviço feito pelo dono.
  * Pix só aparece com `FACIN_PIX_CHAVE` configurada; WhatsApp só aparece
- * com `FACIN_WHATSAPP` (número da barbearia) configurado.
+ * com `FACIN_WHATSAPP` (número da barbearia) configurado — ou com o
+ * WhatsApp salvo nas configurações da loja.
  */
 import { createRoute, z } from "@clawnify/app";
 import { query, get, run } from "../db.js";
@@ -18,11 +30,22 @@ import { nextAppointmentIdentifier } from "../lib/identifiers.js";
 import { buildPixPayload } from "../lib/pix.js";
 import { buildWhatsAppLink, confirmMessage } from "../lib/whatsapp.js";
 import { digitsOnly, isValidPhoneBR } from "../../shared/format.ts";
+import {
+  getSettings, horarioDoDia, isFolga, type Settings,
+} from "../lib/settings.js";
 
 const ErrorSchema = z.object({ error: z.string() }).openapi("PublicError");
 
-function shopName(c: any): string {
-  return (c.env?.FACIN_SHOP_NAME as string) || "Barbearia";
+const ServicoResumoSchema = z.object({
+  id: z.number().int(), name: z.string(), duration: z.number().int(), price: z.number(),
+});
+
+function shopName(c: any, settings: Settings): string {
+  return settings.nome || (c.env?.FACIN_SHOP_NAME as string) || "Barbearia";
+}
+
+function shopWhatsApp(c: any, settings: Settings): string {
+  return settings.whatsapp || digitsOnly((c.env?.FACIN_WHATSAPP as string) || "");
 }
 
 function addMinutes(time: string, minutes: number): string {
@@ -47,6 +70,64 @@ async function busyForTenant(staffId: number, date: string, tenant: string): Pro
     ...appts.map((a): Busy => ({ kind: "appointment", start_time: a.start_time, end_time: a.end_time, label: a.client_name || "outro agendamento" })),
     ...blocks.map((b): Busy => ({ kind: "blocked", start_time: b.start_time, end_time: b.end_time, label: b.reason || "bloqueado" })),
   ];
+}
+
+/** Serviços ativos pelos ids, na ordem pedida. Retorna null se algum não existir. */
+async function loadServices(tenant: string, ids: number[]): Promise<{ id: number; name: string; duration: number; price: number }[] | null> {
+  if (ids.length === 0) return null;
+  const rows = await query<{ id: number; name: string; duration: number; price: number }>(
+    `SELECT id, name, duration, price FROM services WHERE tenant_id = ? AND active = 1 AND id IN (${ids.map(() => "?").join(",")})`,
+    [tenant, ...ids],
+  );
+  if (rows.length !== ids.length) return null;
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  return ids.map((id) => byId.get(id)!);
+}
+
+/** "2027-01-15" está no passado? (compara só a data, no calendário local) */
+function isPastDate(dateISO: string): boolean {
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  return dateISO < today;
+}
+
+/** O horário respeita a antecedência mínima? Só vale para o dia de hoje. */
+function respectsMinAdvance(settings: Settings, dateISO: string, time: string): boolean {
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  if (dateISO !== today) return true;
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+  const start = toMinutes(time);
+  if (start === null) return false;
+  return start >= nowMinutes + settings.antecedencia_minima_min;
+}
+
+/** Profissionais ativos do tenant, na ordem do cadastro. */
+async function activeStaff(tenant: string): Promise<{ id: number; name: string }[]> {
+  return query<{ id: number; name: string }>(
+    "SELECT id, name FROM staff WHERE tenant_id = ? AND active = 1 ORDER BY id ASC",
+    [tenant],
+  );
+}
+
+/**
+ * O primeiro profissional livre num horário — ou null quando ninguém está.
+ * Respeita folga fixa, bloqueios e agendamentos. `preferId` tenta primeiro
+ * o profissional pedido (remarcação mantém o mesmo barbeiro quando dá).
+ */
+async function firstFreeStaff(
+  tenant: string, date: string, start: string, end: string, preferId?: number | null,
+): Promise<{ id: number; name: string } | null> {
+  const staff = await activeStaff(tenant);
+  const ordered = preferId
+    ? [...staff.filter((s) => s.id === preferId), ...staff.filter((s) => s.id !== preferId)]
+    : staff;
+  for (const s of ordered) {
+    if (await isFolga(tenant, s.id, date)) continue;
+    const busy = await busyForTenant(s.id, date, tenant);
+    if (findConflicts(start, end, busy).length === 0) return s;
+  }
+  return null;
 }
 
 export function registerPublicRoutes(app: any): void {
@@ -79,25 +160,68 @@ export function registerPublicRoutes(app: any): void {
   const availability = createRoute({
     method: "get",
     path: "/api/public/disponibilidade",
-    request: { query: z.object({ data: z.string(), profissional_id: z.string(), servico_id: z.string() }) },
+    request: { query: z.object({
+      data: z.string(),
+      profissional_id: z.string().optional(),
+      servico_id: z.string().optional(),
+      servico_ids: z.string().optional(),
+    }) },
     responses: {
-      200: { description: "Horários do dia", content: { "application/json": { schema: z.object({ slots: z.array(z.object({ horario: z.string(), disponivel: z.boolean() })) }) } } },
+      200: { description: "Horários do dia", content: { "application/json": { schema: z.object({
+        slots: z.array(z.object({ horario: z.string(), disponivel: z.boolean() })),
+        fechado: z.boolean().optional(),
+        motivo: z.string().optional(),
+      }) } } },
       404: { description: "Serviço ou profissional não encontrado", content: { "application/json": { schema: ErrorSchema } } },
     },
   });
   app.openapi(availability, async (c: any) => {
     const q = c.req.valid("query");
     const tenant = tenantId(c);
-    const service = await get<{ duration: number }>("SELECT duration FROM services WHERE tenant_id = ? AND id = ?", [tenant, Number(q.servico_id)]);
-    if (!service) return c.json({ error: "Serviço não encontrado." }, 404);
-    const staff = await get<{ id: number }>("SELECT id FROM staff WHERE tenant_id = ? AND id = ? AND active = 1", [tenant, Number(q.profissional_id)]);
-    if (!staff) return c.json({ error: "Profissional não encontrado." }, 404);
-    const busy = await busyForTenant(staff.id, q.data, tenant);
+    const settings = await getSettings(tenant);
+    const ids = q.servico_ids
+      ? q.servico_ids.split(",").map((s) => Number(s)).filter((n) => Number.isFinite(n) && n > 0)
+      : q.servico_id ? [Number(q.servico_id)] : [];
+    const services = await loadServices(tenant, ids);
+    if (!services) return c.json({ error: "Serviço não encontrado." }, 404);
+    const totalDuration = services.reduce((sum, s) => sum + s.duration, 0);
+
+    const horario = horarioDoDia(settings, q.data);
+    if (!horario) {
+      return c.json({ slots: [], fechado: true, motivo: "Fechado neste dia." }, 200);
+    }
+
+    // profissional_id: 0 ou ausente = "Qualquer profissional".
+    const staffId = q.profissional_id ? Number(q.profissional_id) : 0;
+    let staff: { id: number; name: string } | null = null;
+    if (staffId > 0) {
+      const row = await get<{ id: number; name: string }>(
+        "SELECT id, name FROM staff WHERE tenant_id = ? AND id = ? AND active = 1",
+        [tenant, staffId],
+      );
+      if (!row) return c.json({ error: "Profissional não encontrado." }, 404);
+      staff = row;
+      if (await isFolga(tenant, staff.id, q.data)) {
+        return c.json({ slots: [], fechado: true, motivo: `${staff.name} está de folga neste dia.` }, 200);
+      }
+    }
+
+    const openStart = toMinutes(horario.inicio)!;
+    const openEnd = toMinutes(horario.fim)!;
+    const step = Math.max(5, settings.intervalo_min);
     const slots: { horario: string; disponivel: boolean }[] = [];
-    for (let minutes = 9 * 60; minutes + service.duration <= 19 * 60; minutes += 30) {
+    for (let minutes = openStart; minutes + totalDuration <= openEnd; minutes += step) {
       const start = `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
-      const end = addMinutes(start, service.duration);
-      slots.push({ horario: start, disponivel: findConflicts(start, end, busy).length === 0 });
+      const end = addMinutes(start, totalDuration);
+      let free: boolean;
+      if (!respectsMinAdvance(settings, q.data, start)) {
+        free = false;
+      } else if (staff) {
+        free = findConflicts(start, end, await busyForTenant(staff.id, q.data, tenant)).length === 0;
+      } else {
+        free = (await firstFreeStaff(tenant, q.data, start, end)) !== null;
+      }
+      slots.push({ horario: start, disponivel: free });
     }
     return c.json({ slots }, 200);
   });
@@ -107,7 +231,8 @@ export function registerPublicRoutes(app: any): void {
     path: "/api/public/agendamentos",
     request: {
       body: { content: { "application/json": { schema: z.object({
-        servico_id: z.number().int(),
+        servico_id: z.number().int().optional(),
+        servico_ids: z.array(z.number().int()).optional(),
         profissional_id: z.number().int().nullable().optional(),
         data: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
         horario: z.string().regex(/^\d{2}:\d{2}$/),
@@ -116,7 +241,12 @@ export function registerPublicRoutes(app: any): void {
       }) } } },
     },
     responses: {
-      201: { description: "Agendamento criado", content: { "application/json": { schema: z.object({ appointment: z.object({ identifier: z.string(), scheduled_date: z.string(), start_time: z.string(), end_time: z.string(), total_price: z.number() }), total_price: z.number(), pix_copia_cola: z.string().nullable(), whatsapp_link: z.string().nullable() }) } } },
+      201: { description: "Agendamento criado", content: { "application/json": { schema: z.object({
+        appointment: z.object({ identifier: z.string(), scheduled_date: z.string(), start_time: z.string(), end_time: z.string(), total_price: z.number() }),
+        servicos: z.array(ServicoResumoSchema),
+        profissional_nome: z.string(),
+        total_price: z.number(), pix_copia_cola: z.string().nullable(), whatsapp_link: z.string().nullable(),
+      }) } } },
       400: { description: "Dados inválidos", content: { "application/json": { schema: ErrorSchema } } },
       404: { description: "Serviço ou profissional não encontrado", content: { "application/json": { schema: ErrorSchema } } },
       409: { description: "Horário ocupado", content: { "application/json": { schema: z.object({ error: z.string(), conflicts: z.array(z.object({ kind: z.enum(["appointment", "blocked"]), start_time: z.string(), end_time: z.string(), label: z.string() })) }) } } },
@@ -125,42 +255,60 @@ export function registerPublicRoutes(app: any): void {
   app.openapi(book, async (c: any) => {
     const body = c.req.valid("json");
     const tenant = tenantId(c);
+    const settings = await getSettings(tenant);
     if (!isValidPhoneBR(body.telefone)) {
       return c.json({ error: "Telefone inválido — use DDD + número, ex.: (11) 99999-9999." }, 400);
     }
     const phone = digitsOnly(body.telefone);
-    const service = await get<{ id: number; name: string; duration: number; price: number }>(
-      "SELECT id, name, duration, price FROM services WHERE tenant_id = ? AND id = ? AND active = 1",
-      [tenant, body.servico_id],
-    );
-    if (!service) return c.json({ error: "Serviço não encontrado." }, 404);
+    const ids = body.servico_ids && body.servico_ids.length > 0
+      ? body.servico_ids
+      : body.servico_id ? [body.servico_id] : [];
+    const services = await loadServices(tenant, ids);
+    if (!services) return c.json({ error: "Serviço não encontrado." }, 404);
+    const totalDuration = services.reduce((sum, s) => sum + s.duration, 0);
+    const totalPrice = services.reduce((sum, s) => sum + s.price, 0);
 
-    let staffId: number | null = body.profissional_id ?? null;
-    let staffName = "a equipe";
-    if (staffId !== null) {
-      const staff = await get<{ id: number; name: string }>(
-        "SELECT id, name FROM staff WHERE tenant_id = ? AND id = ? AND active = 1", [tenant, staffId],
-      );
-      if (!staff) return c.json({ error: "Profissional não encontrado." }, 404);
-      staffName = staff.name;
-    } else {
-      const first = await get<{ id: number; name: string }>(
-        "SELECT id, name FROM staff WHERE tenant_id = ? AND active = 1 ORDER BY id ASC", [tenant],
-      );
-      if (!first) return c.json({ error: "Nenhum profissional disponível." }, 400);
-      staffId = first.id;
-      staffName = first.name;
+    if (isPastDate(body.data)) {
+      return c.json({ error: "Não dá para agendar num dia que já passou." }, 400);
     }
-
+    const horario = horarioDoDia(settings, body.data);
+    if (!horario) {
+      return c.json({ error: "A barbearia não abre neste dia." }, 400);
+    }
     const start = toMinutes(body.horario);
-    if (start === null || service.duration <= 0 || start + service.duration >= 24 * 60) {
-      return c.json({ error: "Horário inválido para este serviço." }, 400);
+    const end = toMinutes(horario.fim);
+    if (start === null || totalDuration <= 0 || start < toMinutes(horario.inicio)! || start + totalDuration > end! || start + totalDuration >= 24 * 60) {
+      return c.json({ error: "Horário inválido para estes serviços." }, 400);
     }
-    const endTime = addMinutes(body.horario, service.duration);
-    const conflicts = findConflicts(body.horario, endTime, await busyForTenant(staffId, body.data, tenant));
-    if (conflicts.length > 0) {
-      return c.json({ error: `${staffName} já está ocupado nesse horário. Escolha outro horário.`, conflicts }, 409);
+    if (!respectsMinAdvance(settings, body.data, body.horario)) {
+      return c.json({ error: `Agende com pelo menos ${settings.antecedencia_minima_min} minutos de antecedência.` }, 400);
     }
+    const endTime = addMinutes(body.horario, totalDuration);
+
+    // profissional_id null ou 0 = "Qualquer profissional": aloca quem estiver livre.
+    const wantedId = body.profissional_id ?? null;
+    let staff: { id: number; name: string } | null = null;
+    if (wantedId !== null && wantedId > 0) {
+      const row = await get<{ id: number; name: string }>(
+        "SELECT id, name FROM staff WHERE tenant_id = ? AND id = ? AND active = 1", [tenant, wantedId],
+      );
+      if (!row) return c.json({ error: "Profissional não encontrado." }, 404);
+      staff = row;
+      if (await isFolga(tenant, staff.id, body.data)) {
+        return c.json({ error: `${staff.name} está de folga neste dia.` }, 400);
+      }
+      const conflicts = findConflicts(body.horario, endTime, await busyForTenant(staff.id, body.data, tenant));
+      if (conflicts.length > 0) {
+        return c.json({ error: `${staff.name} já está ocupado nesse horário. Escolha outro horário.`, conflicts }, 409);
+      }
+    } else {
+      staff = await firstFreeStaff(tenant, body.data, body.horario, endTime);
+      if (!staff) {
+        return c.json({ error: "Nenhum profissional livre nesse horário. Escolha outro horário.", conflicts: [] }, 409);
+      }
+    }
+    const staffId = staff.id;
+    const staffName = staff.name;
 
     let client = await get<{ id: number }>(
       "SELECT id FROM clients WHERE tenant_id = ? AND phone = ?", [tenant, phone],
@@ -177,36 +325,235 @@ export function registerPublicRoutes(app: any): void {
     const created = await run(
       `INSERT INTO appointments (tenant_id, identifier, client_id, staff_id, scheduled_date, start_time, end_time, total_price, notes, is_recurring, recurrence_interval)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [tenant, identifier, client.id, staffId, body.data, body.horario, endTime, service.price, "", 0, ""],
+      [tenant, identifier, client.id, staffId, body.data, body.horario, endTime, totalPrice, "", 0, ""],
     );
-    await run(
-      "INSERT INTO appointment_services (tenant_id, appointment_id, service_id, price, duration) VALUES (?, ?, ?, ?, ?)",
-      [tenant, Number(created.lastInsertRowid), service.id, service.price, service.duration],
-    );
+    for (const svc of services) {
+      await run(
+        "INSERT INTO appointment_services (tenant_id, appointment_id, service_id, price, duration) VALUES (?, ?, ?, ?, ?)",
+        [tenant, Number(created.lastInsertRowid), svc.id, svc.price, svc.duration],
+      );
+    }
 
     const pixChave = c.env?.FACIN_PIX_CHAVE as string | undefined;
-    const pix = pixChave && service.price > 0
+    const pix = pixChave && totalPrice > 0
       ? buildPixPayload({
           chave: pixChave,
-          nome: (c.env?.FACIN_PIX_NOME as string) || shopName(c),
+          nome: (c.env?.FACIN_PIX_NOME as string) || shopName(c, settings),
           cidade: (c.env?.FACIN_PIX_CIDADE as string) || "BRASIL",
-          valor: service.price,
+          valor: totalPrice,
           txid: identifier,
         })
       : null;
-    const shopPhone = c.env?.FACIN_WHATSAPP as string | undefined;
+    const shopPhone = shopWhatsApp(c, settings);
     const whatsapp = shopPhone
       ? buildWhatsAppLink(shopPhone, confirmMessage({
-          clientName: body.nome.trim(), serviceName: service.name, staffName,
+          clientName: body.nome.trim(),
+          serviceName: services.map((s) => s.name).join(" + "),
+          staffName,
           date: body.data, startTime: body.horario,
         }))
       : null;
 
     return c.json({
-      appointment: { identifier, scheduled_date: body.data, start_time: body.horario, end_time: endTime, total_price: service.price },
-      total_price: service.price,
+      appointment: { identifier, scheduled_date: body.data, start_time: body.horario, end_time: endTime, total_price: totalPrice },
+      servicos: services,
+      profissional_nome: staffName,
+      total_price: totalPrice,
       pix_copia_cola: pix,
       whatsapp_link: whatsapp,
     }, 201);
+  });
+
+  // ── Meus horários: o cliente busca, cancela e remarca sozinho ──
+
+  const lookupSchema = z.object({
+    appointment: z.object({
+      identifier: z.string(), scheduled_date: z.string(), start_time: z.string(),
+      end_time: z.string(), total_price: z.number(), status: z.string(),
+      staff_id: z.number().int().nullable(),
+      staff_name: z.string().nullable(), servicos: z.array(ServicoResumoSchema),
+    }),
+  });
+
+  async function findOwnAppointment(tenant: string, codigo: string, telefone: string) {
+    const phone = digitsOnly(telefone);
+    const apt = await get<Record<string, unknown>>(
+      `SELECT a.*, COALESCE(s.name, '') as staff_name
+       FROM appointments a
+       LEFT JOIN clients cl ON cl.id = a.client_id
+       LEFT JOIN staff s ON s.id = a.staff_id
+       WHERE a.tenant_id = ? AND a.identifier = ? AND cl.phone = ?`,
+      [tenant, codigo.trim().toUpperCase(), phone],
+    );
+    if (!apt) return null;
+    const servicos = await query<{ id: number; name: string; duration: number; price: number }>(
+      `SELECT sv.id, sv.name, aps.duration, aps.price
+       FROM appointment_services aps JOIN services sv ON sv.id = aps.service_id
+       WHERE aps.appointment_id = ? ORDER BY aps.id ASC`,
+      [apt.id],
+    );
+    return { ...apt, servicos };
+  }
+
+  const lookup = createRoute({
+    method: "post",
+    path: "/api/public/meus-agendamentos",
+    request: { body: { content: { "application/json": { schema: z.object({
+      telefone: z.string().min(10).max(20), codigo: z.string().min(3).max(20),
+    }) } } } },
+    responses: {
+      200: { description: "Agendamento encontrado", content: { "application/json": { schema: lookupSchema } } },
+      404: { description: "Não encontrado", content: { "application/json": { schema: ErrorSchema } } },
+    },
+  });
+  app.openapi(lookup, async (c: any) => {
+    const body = c.req.valid("json");
+    const apt = await findOwnAppointment(tenantId(c), body.codigo, body.telefone);
+    if (!apt) {
+      return c.json({ error: "Não encontrei um agendamento com esse WhatsApp e código." }, 404);
+    }
+    return c.json({
+      appointment: {
+        identifier: apt.identifier, scheduled_date: apt.scheduled_date, start_time: apt.start_time,
+        end_time: apt.end_time, total_price: apt.total_price, status: apt.status,
+        staff_id: (apt.staff_id as number | null) ?? null,
+        staff_name: (apt.staff_name as string) || null, servicos: apt.servicos,
+      },
+    }, 200);
+  });
+
+  const cancel = createRoute({
+    method: "post",
+    path: "/api/public/agendamentos/{codigo}/cancelar",
+    request: {
+      params: z.object({ codigo: z.string() }),
+      body: { content: { "application/json": { schema: z.object({ telefone: z.string().min(10).max(20) }) } } },
+    },
+    responses: {
+      200: { description: "Cancelado", content: { "application/json": { schema: z.object({ ok: z.boolean() }) } } },
+      400: { description: "Não pode cancelar", content: { "application/json": { schema: ErrorSchema } } },
+      404: { description: "Não encontrado", content: { "application/json": { schema: ErrorSchema } } },
+    },
+  });
+  app.openapi(cancel, async (c: any) => {
+    const { codigo } = c.req.valid("param");
+    const body = c.req.valid("json");
+    const tenant = tenantId(c);
+    const apt = await findOwnAppointment(tenant, codigo, body.telefone);
+    if (!apt) return c.json({ error: "Não encontrei um agendamento com esse WhatsApp e código." }, 404);
+    if (apt.status === "cancelled") return c.json({ error: "Esse horário já foi cancelado." }, 400);
+    if (apt.status === "completed") return c.json({ error: "Esse atendimento já foi concluído." }, 400);
+    const now = new Date();
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    if ((apt.scheduled_date as string) < today) {
+      return c.json({ error: "Esse horário já passou." }, 400);
+    }
+    if ((apt.scheduled_date as string) === today) {
+      const nowMinutes = now.getHours() * 60 + now.getMinutes();
+      if (toMinutes(apt.start_time as string)! <= nowMinutes) {
+        return c.json({ error: "Esse horário já passou." }, 400);
+      }
+    }
+    await run(
+      "UPDATE appointments SET status = 'cancelled', updated_at = datetime('now') WHERE id = ? AND tenant_id = ?",
+      [apt.id, tenant],
+    );
+    return c.json({ ok: true }, 200);
+  });
+
+  const reschedule = createRoute({
+    method: "post",
+    path: "/api/public/agendamentos/{codigo}/remarcar",
+    request: {
+      params: z.object({ codigo: z.string() }),
+      body: { content: { "application/json": { schema: z.object({
+        telefone: z.string().min(10).max(20),
+        data: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        horario: z.string().regex(/^\d{2}:\d{2}$/),
+        profissional_id: z.number().int().nullable().optional(),
+      }) } } },
+    },
+    responses: {
+      200: { description: "Remarcado", content: { "application/json": { schema: z.object({
+        appointment: z.object({ identifier: z.string(), scheduled_date: z.string(), start_time: z.string(), end_time: z.string(), total_price: z.number() }),
+        profissional_nome: z.string(),
+      }) } } },
+      400: { description: "Dados inválidos", content: { "application/json": { schema: ErrorSchema } } },
+      404: { description: "Não encontrado", content: { "application/json": { schema: ErrorSchema } } },
+      409: { description: "Horário ocupado", content: { "application/json": { schema: z.object({ error: z.string(), conflicts: z.array(z.object({ kind: z.enum(["appointment", "blocked"]), start_time: z.string(), end_time: z.string(), label: z.string() })) }) } } },
+    },
+  });
+  app.openapi(reschedule, async (c: any) => {
+    const { codigo } = c.req.valid("param");
+    const body = c.req.valid("json");
+    const tenant = tenantId(c);
+    const settings = await getSettings(tenant);
+    const apt = await findOwnAppointment(tenant, codigo, body.telefone);
+    if (!apt) return c.json({ error: "Não encontrei um agendamento com esse WhatsApp e código." }, 404);
+    if (apt.status === "cancelled") return c.json({ error: "Esse horário foi cancelado — faça um novo agendamento." }, 400);
+    if (apt.status === "completed") return c.json({ error: "Esse atendimento já foi concluído." }, 400);
+    if (isPastDate(body.data)) {
+      return c.json({ error: "Não dá para remarcar para um dia que já passou." }, 400);
+    }
+    const horario = horarioDoDia(settings, body.data);
+    if (!horario) return c.json({ error: "A barbearia não abre neste dia." }, 400);
+    const totalDuration = (apt.servicos as { duration: number }[]).reduce((s, v) => s + v.duration, 0);
+    const start = toMinutes(body.horario);
+    if (start === null || start < toMinutes(horario.inicio)! || start + totalDuration > toMinutes(horario.fim)! || start + totalDuration >= 24 * 60) {
+      return c.json({ error: "Horário inválido para estes serviços." }, 400);
+    }
+    if (!respectsMinAdvance(settings, body.data, body.horario)) {
+      return c.json({ error: `Remarque com pelo menos ${settings.antecedencia_minima_min} minutos de antecedência.` }, 400);
+    }
+    const endTime = addMinutes(body.horario, totalDuration);
+
+    // Mantém o mesmo profissional quando dá; se o cliente pedir outro, usa ele.
+    const wantedId = body.profissional_id ?? (apt.staff_id as number | null);
+    let staff: { id: number; name: string } | null = null;
+    if (wantedId !== null && wantedId > 0) {
+      const row = await get<{ id: number; name: string }>(
+        "SELECT id, name FROM staff WHERE tenant_id = ? AND id = ? AND active = 1", [tenant, wantedId],
+      );
+      if (!row) return c.json({ error: "Profissional não encontrado." }, 404);
+      staff = row;
+      if (await isFolga(tenant, staff.id, body.data)) {
+        return c.json({ error: `${staff.name} está de folga neste dia.` }, 400);
+      }
+      // Conflitos ignorando o próprio agendamento: recalcular sem ele.
+      const appts = await query<{ start_time: string; end_time: string }>(
+        `SELECT a.start_time, a.end_time FROM appointments a
+         WHERE a.tenant_id = ? AND a.staff_id = ? AND a.scheduled_date = ? AND a.status != 'cancelled' AND a.id != ?`,
+        [tenant, staff.id, body.data, apt.id],
+      );
+      const blocks = await query<{ start_time: string; end_time: string; reason: string | null }>(
+        "SELECT start_time, end_time, reason FROM blocked_slots WHERE tenant_id = ? AND staff_id = ? AND blocked_date = ?",
+        [tenant, staff.id, body.data],
+      );
+      const busyWithoutSelf: Busy[] = [
+        ...appts.map((a): Busy => ({ kind: "appointment", start_time: a.start_time, end_time: a.end_time, label: "outro agendamento" })),
+        ...blocks.map((b): Busy => ({ kind: "blocked", start_time: b.start_time, end_time: b.end_time, label: b.reason || "bloqueado" })),
+      ];
+      const conflicts = findConflicts(body.horario, endTime, busyWithoutSelf);
+      if (conflicts.length > 0) {
+        return c.json({ error: `${staff.name} já está ocupado nesse horário. Escolha outro horário.`, conflicts }, 409);
+      }
+    } else {
+      staff = await firstFreeStaff(tenant, body.data, body.horario, endTime);
+      if (!staff) {
+        return c.json({ error: "Nenhum profissional livre nesse horário. Escolha outro horário.", conflicts: [] }, 409);
+      }
+    }
+
+    await run(
+      "UPDATE appointments SET staff_id = ?, scheduled_date = ?, start_time = ?, end_time = ?, updated_at = datetime('now') WHERE id = ? AND tenant_id = ?",
+      [staff.id, body.data, body.horario, endTime, apt.id, tenant],
+    );
+    return c.json({
+      appointment: {
+        identifier: apt.identifier as string, scheduled_date: body.data,
+        start_time: body.horario, end_time: endTime, total_price: apt.total_price as number,
+      },
+      profissional_nome: staff.name,
+    }, 200);
   });
 }

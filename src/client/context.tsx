@@ -2,11 +2,12 @@ import { createContext } from "preact";
 import { useContext } from "preact/hooks";
 import type {
   Appointment, Client, Staff, Service, Product, BlockedSlot, Stats, PaginatedState,
-  ClientLookup, StaffLookup, Mensagem,
+  ClientLookup, StaffLookup, Mensagem, Settings, Folga,
 } from "./types";
 
 export interface AppContextValue {
   navigate: (to: string) => void;
+  logout: () => void;
   isAgent: boolean;
   stats: Stats;
 
@@ -90,6 +91,13 @@ export interface AppContextValue {
   createMensagem: (data: { mensagem: string; agendar_para?: string; client_ids?: number[] }) => Promise<void>;
   markEnvioEnviado: (mensagemId: number, envioId: number) => Promise<void>;
   deleteMensagem: (id: number) => Promise<void>;
+
+  // Configurações da barbearia
+  settings: Settings | null;
+  saveSettings: (data: Partial<Settings>) => Promise<void>;
+  folgas: Folga[];
+  addFolga: (staffId: number, diaSemana: number) => Promise<void>;
+  deleteFolga: (id: number) => Promise<void>;
 
   loading: boolean;
   error: string | null;

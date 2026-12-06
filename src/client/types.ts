@@ -1,4 +1,4 @@
-export type View = "dashboard" | "calendar" | "appointments" | "clients" | "staff" | "services" | "messages";
+export type View = "dashboard" | "calendar" | "appointments" | "clients" | "staff" | "services" | "messages" | "settings" | "login";
 
 export type AppointmentStatus = "booked" | "confirmed" | "in_progress" | "completed" | "cancelled" | "no_show";
 
@@ -12,6 +12,8 @@ export interface Appointment {
   start_time: string;
   end_time: string;
   total_price: number;
+  forma_pagamento?: string;
+  comissao_valor?: number;
   notes: string;
   is_recurring: number;
   recurrence_interval: string;
@@ -62,6 +64,7 @@ export interface Staff {
   title: string;
   color: string;
   active: number;
+  comissao_percent?: number;
   appointment_count?: number;
   completed_appointment_count?: number;
   completed_service_value?: number;
@@ -154,3 +157,34 @@ export interface StaffLookup {
   name: string;
   color: string;
 }
+
+/** Configurações da barbearia (tela Configurações). Dia 0 = domingo. */
+export interface DiaHorario {
+  aberto: boolean;
+  inicio: string;
+  fim: string;
+}
+
+export interface Settings {
+  nome: string;
+  whatsapp: string;
+  endereco: string;
+  antecedencia_minima_min: number;
+  intervalo_min: number;
+  horarios: Record<string, DiaHorario>;
+}
+
+/** Folga fixa de um profissional num dia da semana (0 = domingo). */
+export interface Folga {
+  id: number;
+  staff_id: number;
+  staff_name: string;
+  dia_semana: number;
+}
+
+/** Formas de pagamento aceitas ao concluir um atendimento. */
+export const FORMAS_PAGAMENTO = [
+  { valor: "pix", rotulo: "Pix" },
+  { valor: "dinheiro", rotulo: "Dinheiro" },
+  { valor: "cartao", rotulo: "Cartão" },
+] as const;

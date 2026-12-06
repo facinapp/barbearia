@@ -1,0 +1,232 @@
+/**
+ * Configurações da barbearia — o que o dono edita para a loja funcionar
+ * do jeito dele: nome, WhatsApp, endereço, antecedência mínima, intervalo
+ * entre atendimentos, expediente por dia da semana e folga fixa por barbeiro.
+ * Tudo vai para a /agendar: horário real, dia fechado, endereço e WhatsApp.
+ */
+import { useEffect, useState } from "preact/hooks";
+import { useApp } from "../context";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Separator } from "@/components/ui/separator";
+import { TimeInput } from "./date-input";
+import { formatPhoneBR } from "../../shared/format";
+import type { DiaHorario, Settings } from "../types";
+
+const DIAS = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
+
+const ANTECEDENCIAS = [
+  { valor: 0, rotulo: "Sem antecedência mínima" },
+  { valor: 30, rotulo: "30 minutos antes" },
+  { valor: 60, rotulo: "1 hora antes" },
+  { valor: 120, rotulo: "2 horas antes" },
+  { valor: 240, rotulo: "4 horas antes" },
+  { valor: 1440, rotulo: "1 dia antes" },
+];
+
+const INTERVALOS = [
+  { valor: 15, rotulo: "15 minutos" },
+  { valor: 30, rotulo: "30 minutos" },
+  { valor: 60, rotulo: "1 hora" },
+];
+
+export function SettingsView() {
+  const { settings, saveSettings, folgas, addFolga, deleteFolga, staffMembers, setError } = useApp();
+  const [form, setForm] = useState<Settings | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    if (settings && !form) setForm(settings);
+  }, [settings]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!form) {
+    return (
+      <div className="p-6">
+        <h1 className="text-2xl font-bold tracking-tight">Configurações</h1>
+        <p className="mt-2 text-sm text-muted-foreground">Carregando...</p>
+      </div>
+    );
+  }
+
+  const setDia = (dia: number, patch: Partial<DiaHorario>) => {
+    setForm({
+      ...form,
+      horarios: { ...form.horarios, [String(dia)]: { ...form.horarios[String(dia)], ...patch } },
+    });
+    setSaved(false);
+  };
+
+  async function save() {
+    setSaving(true);
+    setError(null);
+    try {
+      await saveSettings({
+        nome: form.nome,
+        whatsapp: form.whatsapp,
+        endereco: form.endereco,
+        antecedencia_minima_min: form.antecedencia_minima_min,
+        intervalo_min: form.intervalo_min,
+        horarios: form.horarios,
+      });
+      setSaved(true);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function toggleFolga(staffId: number, dia: number, tem: boolean, folgaId?: number) {
+    try {
+      if (tem && folgaId !== undefined) {
+        await deleteFolga(folgaId);
+      } else {
+        await addFolga(staffId, dia);
+      }
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
+
+  return (
+    <div className="space-y-6 p-4 sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold tracking-tight">Configurações</h1>
+        <Button onClick={save} disabled={saving} className="min-h-11">
+          {saving ? "Salvando..." : saved ? "Salvo ✓" : "Salvar configurações"}
+        </Button>
+      </div>
+
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-lg">A barbearia</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="space-y-1.5">
+            <Label htmlFor="cfg-nome">Nome da barbearia</Label>
+            <Input id="cfg-nome" value={form.nome} onChange={(e) => { setForm({ ...form, nome: (e.target as HTMLInputElement).value }); setSaved(false); }} placeholder="Ex.: Barbearia do Carlos" />
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="cfg-whatsapp">WhatsApp da loja</Label>
+              <Input id="cfg-whatsapp" type="tel" inputMode="tel" value={form.whatsapp} onChange={(e) => { setForm({ ...form, whatsapp: formatPhoneBR((e.target as HTMLInputElement).value) }); setSaved(false); }} placeholder="(11) 99999-9999" />
+              <p className="text-xs text-muted-foreground">É o número que aparece na página pública e recebe os lembretes.</p>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="cfg-endereco">Endereço</Label>
+              <Input id="cfg-endereco" value={form.endereco} onChange={(e) => { setForm({ ...form, endereco: (e.target as HTMLInputElement).value }); setSaved(false); }} placeholder="Rua, número — bairro, cidade" />
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-lg">Horário de funcionamento</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {DIAS.map((rotulo, dia) => {
+            const h = form.horarios[String(dia)];
+            return (
+              <div key={dia} className="flex flex-wrap items-center gap-3 rounded-xl border p-3">
+                <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium">
+                  <input
+                    type="checkbox"
+                    checked={h.aberto}
+                    onChange={(e) => setDia(dia, { aberto: (e.target as HTMLInputElement).checked })}
+                    className="h-5 w-5 accent-emerald-700"
+                  />
+                  <span className="w-20">{rotulo}</span>
+                </label>
+                {h.aberto ? (
+                  <span className="flex items-center gap-2 text-sm">
+                    <TimeInput ariaLabel={`Abre às, ${rotulo}`} value={h.inicio} onChange={(t) => setDia(dia, { inicio: t })} className="h-11 w-24 rounded-md border border-input bg-background px-3" />
+                    <span className="text-muted-foreground">às</span>
+                    <TimeInput ariaLabel={`Fecha às, ${rotulo}`} value={h.fim} onChange={(t) => setDia(dia, { fim: t })} className="h-11 w-24 rounded-md border border-input bg-background px-3" />
+                  </span>
+                ) : (
+                  <span className="text-sm text-muted-foreground">Fechado</span>
+                )}
+              </div>
+            );
+          })}
+          <p className="text-xs text-muted-foreground">A agenda pública só mostra horários dentro do expediente — dia fechado não aparece para o cliente.</p>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-lg">Agendamento</CardTitle>
+        </CardHeader>
+        <CardContent className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <Label htmlFor="cfg-antecedencia">Antecedência mínima</Label>
+            <select
+              id="cfg-antecedencia"
+              className="flex h-11 w-full rounded-md border border-input bg-background px-3 text-sm"
+              value={form.antecedencia_minima_min}
+              onChange={(e) => { setForm({ ...form, antecedencia_minima_min: Number((e.target as HTMLSelectElement).value) }); setSaved(false); }}
+            >
+              {ANTECEDENCIAS.map((a) => <option key={a.valor} value={a.valor}>{a.rotulo}</option>)}
+            </select>
+            <p className="text-xs text-muted-foreground">Quanto tempo antes o cliente precisa agendar.</p>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="cfg-intervalo">Intervalo entre horários</Label>
+            <select
+              id="cfg-intervalo"
+              className="flex h-11 w-full rounded-md border border-input bg-background px-3 text-sm"
+              value={form.intervalo_min}
+              onChange={(e) => { setForm({ ...form, intervalo_min: Number((e.target as HTMLSelectElement).value) }); setSaved(false); }}
+            >
+              {INTERVALOS.map((a) => <option key={a.valor} value={a.valor}>{a.rotulo}</option>)}
+            </select>
+            <p className="text-xs text-muted-foreground">De quanto em quanto tempo aparece um horário novo na agenda.</p>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-lg">Folgas por barbeiro</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {staffMembers.length === 0 && (
+            <p className="text-sm text-muted-foreground">Nenhum profissional cadastrado ainda.</p>
+          )}
+          {staffMembers.map((s) => (
+            <div key={s.id}>
+              <p className="mb-2 text-sm font-medium">{s.name}</p>
+              <div className="flex flex-wrap gap-2">
+                {DIAS.map((rotulo, dia) => {
+                  const folga = folgas.find((f) => f.staff_id === s.id && f.dia_semana === dia);
+                  const tem = !!folga;
+                  return (
+                    <button
+                      key={dia}
+                      onClick={() => toggleFolga(s.id, dia, tem, folga?.id)}
+                      className={`min-h-11 rounded-full px-4 text-sm font-medium transition-all active:scale-95 ${
+                        tem ? "bg-amber-100 text-amber-800 ring-2 ring-amber-500" : "bg-secondary text-secondary-foreground"
+                      }`}
+                    >
+                      {rotulo}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="mt-1 text-xs text-muted-foreground">Toque no dia para marcar a folga fixa de {s.name.split(" ")[0]} — nesses dias ele não aparece na agenda.</p>
+            </div>
+          ))}
+        </CardContent>
+      </Card>
+
+      <Separator />
+      <p className="text-xs text-muted-foreground">
+        As configurações valem para esta barbearia e aparecem na página pública de agendamento.
+      </p>
+    </div>
+  );
+}

@@ -2,7 +2,7 @@ import { AppNav } from "@clawnify/app/client";
 import { useEffect, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { useApp } from "../context";
-import { Scissors, Menu, LayoutDashboard, CalendarDays, Clock, Users, UserCog, Sparkles, MessageCircle } from "lucide-preact";
+import { Scissors, Menu, LayoutDashboard, CalendarDays, Clock, Users, UserCog, Sparkles, MessageCircle, Settings, LogOut } from "lucide-preact";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
@@ -18,10 +18,11 @@ const navItems: { view: View; path: string; label: string; icon: typeof LayoutDa
   { view: "staff", path: "/staff", label: "Profissionais", icon: UserCog },
   { view: "services", path: "/services", label: "Serviços", icon: Sparkles },
   { view: "messages", path: "/messages", label: "Mensagens", icon: MessageCircle },
+  { view: "settings", path: "/settings", label: "Configurações", icon: Settings },
 ];
 
 function SidebarContent({ currentView, onNavigate, card }: { currentView: View; onNavigate?: () => void; card?: ComponentChildren }) {
-  const { navigate, stats } = useApp();
+  const { navigate, stats, logout } = useApp();
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-sidebar">
@@ -60,6 +61,13 @@ function SidebarContent({ currentView, onNavigate, card }: { currentView: View; 
       </nav>
       {card && <div className="px-2 pb-2">{card}</div>}
       <Separator />
+      <button
+        onClick={() => { logout(); onNavigate?.(); }}
+        className="mx-2 mt-2 flex min-h-11 items-center gap-3 rounded-md px-3 py-2 text-sm font-medium text-sidebar-foreground/70 transition-colors hover:bg-sidebar-accent/50 hover:text-sidebar-foreground"
+      >
+        <LogOut className="h-4 w-4" />
+        <span className="flex-1 text-left">Sair</span>
+      </button>
       <div className="flex items-center justify-around px-4 py-4">
         <div className="text-center">
           <div className="text-lg font-bold text-sidebar-foreground">{stats.today_appointments}</div>
@@ -92,7 +100,7 @@ export function Sidebar({ currentView }: { currentView: View }) {
 
   // One <AppNav>: inside Clawnify the dashboard draws this navigation, and
   // anywhere else the salon's own sidebar below is drawn from it.
-  const icons = ["home", "calendar-days", "clock", "users", "users", "sparkles", "message-circle"];
+  const icons = ["home", "calendar-days", "clock", "users", "users", "sparkles", "message-circle", "settings"];
   return <AppNav title="Facin Barbearia" icon="calendar-days" active={currentView}
     groups={[{ items: navItems.map((item, index) => ({
       id: item.view, label: item.label, href: item.path, icon: icons[index],

@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS staff (
   title TEXT DEFAULT '',
   color TEXT NOT NULL DEFAULT '#7c3aed',
   active INTEGER NOT NULL DEFAULT 1,
+  comissao_percent REAL NOT NULL DEFAULT 0,
   created_at TEXT DEFAULT (datetime('now'))
 );
 
@@ -49,6 +50,8 @@ CREATE TABLE IF NOT EXISTS appointments (
   start_time TEXT NOT NULL DEFAULT '09:00',
   end_time TEXT NOT NULL DEFAULT '10:00',
   total_price REAL NOT NULL DEFAULT 0,
+  forma_pagamento TEXT DEFAULT '',
+  comissao_valor REAL NOT NULL DEFAULT 0,
   notes TEXT DEFAULT '',
   is_recurring INTEGER NOT NULL DEFAULT 0,
   recurrence_interval TEXT DEFAULT '',
@@ -125,6 +128,44 @@ CREATE TABLE IF NOT EXISTS mensagem_envios (
   created_at TEXT DEFAULT (datetime('now'))
 );
 
+-- Auth do dono (fase 2) — uma linha por tenant. O PIN vive SÓ como hash
+-- (sal$sha256) e o segredo JWT é gerado pelo servidor na primeira entrada.
+-- Quando FACIN_OWNER_PIN + FACIN_JWT_SECRET existem no ambiente, o ambiente
+-- manda e esta tabela nem é consultada.
+CREATE TABLE IF NOT EXISTS owner_auth (
+  tenant_id TEXT PRIMARY KEY,
+  pin_hash TEXT NOT NULL,
+  jwt_secret TEXT NOT NULL,
+  created_at TEXT DEFAULT (datetime('now')),
+  updated_at TEXT DEFAULT (datetime('now'))
+);
+
+-- Configurações da barbearia (fase 2) — uma linha por tenant. `horarios`
+-- é JSON: { "0": { "aberto": false, "inicio": "09:00", "fim": "18:00" },
+-- ... "6": {...} }, dia 0 = domingo. Sem linha, valem os padrões
+-- (seg–sáb 09:00–18:00, domingo fechado, antecedência 60 min, intervalo 30).
+CREATE TABLE IF NOT EXISTS configuracoes (
+  tenant_id TEXT PRIMARY KEY,
+  nome TEXT NOT NULL DEFAULT '',
+  whatsapp TEXT NOT NULL DEFAULT '',
+  endereco TEXT NOT NULL DEFAULT '',
+  antecedencia_minima_min INTEGER NOT NULL DEFAULT 60,
+  intervalo_min INTEGER NOT NULL DEFAULT 30,
+  horarios TEXT NOT NULL DEFAULT '{}',
+  updated_at TEXT DEFAULT (datetime('now'))
+);
+
+-- Folgas fixas por profissional (fase 2): dia da semana (0 = domingo)
+-- em que o profissional nunca atende. Bloqueios de data única continuam
+-- em blocked_slots.
+CREATE TABLE IF NOT EXISTS folgas_profissional (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tenant_id TEXT NOT NULL DEFAULT 'default',
+  staff_id INTEGER NOT NULL REFERENCES staff(id) ON DELETE CASCADE,
+  dia_semana INTEGER NOT NULL,
+  created_at TEXT DEFAULT (datetime('now'))
+);
+
 -- Auto-incrementing identifier counter
 CREATE TABLE IF NOT EXISTS _meta (
   key TEXT PRIMARY KEY,
@@ -157,3 +198,6 @@ CREATE INDEX IF NOT EXISTS idx_services_category ON services(category);
 CREATE INDEX IF NOT EXISTS idx_mensagens_tenant ON mensagens_agendadas(tenant_id);
 CREATE INDEX IF NOT EXISTS idx_mensagem_envios_tenant ON mensagem_envios(tenant_id);
 CREATE INDEX IF NOT EXISTS idx_mensagem_envios_mensagem ON mensagem_envios(mensagem_id);
+CREATE INDEX IF NOT EXISTS idx_configuracoes_tenant ON configuracoes(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_folgas_tenant_staff ON folgas_profissional(tenant_id, staff_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_folgas_unica ON folgas_profissional(tenant_id, staff_id, dia_semana);

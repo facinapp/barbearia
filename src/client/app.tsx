@@ -1,5 +1,5 @@
 import { reportLocation } from "@clawnify/app/client";
-import { useEffect, useMemo } from "preact/hooks";
+import { useEffect, useMemo, useState } from "preact/hooks";
 import { AppContext } from "./context";
 import { useAppState } from "./hooks/use-app";
 import { useRouter } from "./hooks/use-router";
@@ -13,9 +13,20 @@ import { ClientDetail } from "./components/client-detail";
 import { StaffList } from "./components/staff-list";
 import { ServiceList } from "./components/service-list";
 import { MessagesView } from "./components/messages-view";
+import { SettingsView } from "./components/settings-view";
+import { LoginView } from "./components/login-view";
 import { ErrorBanner } from "./components/error-banner";
+import { ownerStatus, ownerMe, getOwnerToken, type OwnerStatus } from "./lib/auth";
 
-export function App() {
+/**
+ * Guarda de rota do painel: sem PIN configurado, a primeira tela é
+ * "Criar PIN de acesso"; com PIN, sem token válido, é o login. O painel
+ * (e o carregamento de dados) só monta com o token conferido.
+ * A /agendar é outra superfície (main.tsx) e nunca passa por aqui.
+ */
+type AuthState = "checking" | "setup" | "login" | "ok";
+
+function Painel() {
   const isAgent = useMemo(() => {
     const params = new URLSearchParams(window.location.search);
     return params.has("agent") || params.get("mode") === "agent";
@@ -49,6 +60,7 @@ export function App() {
       case "staff": return <StaffList />;
       case "services": return <ServiceList />;
       case "messages": return <MessagesView />;
+      case "settings": return <SettingsView />;
       default: return <Dashboard />;
     }
   };
@@ -68,4 +80,49 @@ export function App() {
       <ErrorBanner />
     </AppContext.Provider>
   );
+}
+
+export function App() {
+  const { view, navigate } = useRouter();
+  const [auth, setAuth] = useState<AuthState>("checking");
+  const [status, setStatus] = useState<OwnerStatus>({ configurado: false, fonte: null });
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const st = await ownerStatus();
+        setStatus(st);
+        if (!st.configurado) {
+          setAuth("setup");
+          return;
+        }
+        if (getOwnerToken() && (await ownerMe())) {
+          setAuth("ok");
+          return;
+        }
+        setAuth("login");
+      } catch {
+        // Sem conseguir falar com o servidor, mostra o login — ele explica.
+        setAuth("login");
+      }
+    })();
+  }, []);
+
+  useEffect(() => {
+    if (auth === "ok" && view === "login") navigate("/");
+  }, [auth, view]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (auth === "checking") {
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-[#faf7f1] text-stone-500">
+        Carregando...
+      </div>
+    );
+  }
+
+  if (auth !== "ok") {
+    return <LoginView status={status} onSuccess={() => { setAuth("ok"); navigate("/"); }} />;
+  }
+
+  return <Painel />;
 }
