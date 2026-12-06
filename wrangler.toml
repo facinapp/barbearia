@@ -6,4 +6,20 @@ compatibility_flags = ["nodejs_compat"]
 [[d1_databases]]
 binding = "DB"
 database_name = "db-barbearia"
-database_id = "local"
+database_id = "52fa1fee-e6dd-47dc-b599-e9376163ee92"
+
+# Staging (workers.dev) — piloto, sem dado real. As vars que precisam de
+# valor real do Tales (FACIN_PIX_CHAVE, FACIN_WHATSAPP, FACIN_OWNER_PIN,
+# FACIN_JWT_SECRET) ficam AUSENTES de propósito: sem elas o código opera em
+# modo piloto e Pix/WhatsApp simplesmente não aparecem.
+[vars]
+FACIN_TENANT_ID = "default"
+FACIN_SHOP_NAME = "Barbearia Piloto"
+
+# Serve o SPA (dist/) — /agendar cai no index.html via SPA fallback;
+# /api/* vai para o Worker primeiro.
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
+not_found_handling = "single-page-application"
