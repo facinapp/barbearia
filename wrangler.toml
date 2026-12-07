@@ -17,9 +17,9 @@ FACIN_TENANT_ID = "default"
 FACIN_SHOP_NAME = "Barbearia Piloto"
 
 # Serve o SPA (dist/) — /agendar cai no index.html via SPA fallback;
-# /api/* vai para o Worker primeiro.
+# /api/* e /privacidade vão para o Worker primeiro.
 [assets]
 directory = "./dist"
 binding = "ASSETS"
-run_worker_first = ["/api/*"]
+run_worker_first = ["/api/*", "/privacidade"]
 not_found_handling = "single-page-application"

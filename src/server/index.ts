@@ -6,6 +6,7 @@ import { tenantId, DEFAULT_TENANT } from "./lib/tenancy.js";
 import { nextAppointmentIdentifier } from "./lib/identifiers.js";
 import { tenantMiddleware } from "./routes/tenancy.js";
 import { registerPublicRoutes } from "./routes/public.js";
+import { registerPrivacidadeRoute } from "./routes/privacidade.js";
 import { registerOwnerRoutes } from "./routes/owner.js";
 import { registerSettingsRoutes } from "./routes/settings.js";
 import { registerLembretesRoutes } from "./routes/lembretes.js";
@@ -58,6 +59,7 @@ app.use("*", async (c: any, next: () => Promise<void>) => {
 // Rotas facin: agenda pública (/agendar), dono (caixa do dia, login) e
 // mensagens por WhatsApp (disparo manual via wa.me).
 registerPublicRoutes(app);
+registerPrivacidadeRoute(app);
 registerOwnerRoutes(app);
 registerSettingsRoutes(app);
 registerMensagensRoutes(app);
