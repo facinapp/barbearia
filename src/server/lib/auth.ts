@@ -18,6 +18,7 @@
  * Assinatura HMAC-SHA256 via WebCrypto — funciona no Workers e no Node.
  */
 import { get, run } from "../db.js";
+import { verifyAccessRequest } from "./access.js";
 // Criptografia pura vive em owner-crypto.ts (sem import de banco) —
 // re-exportada aqui para as rotas continuarem importando de auth.js.
 export { isValidPin, hashPin, verifyPin, generateJwtSecret, signOwnerToken, verifyOwnerToken } from "./owner-crypto.js";
@@ -95,6 +96,19 @@ export async function requireOwner(c: {
   req?: { header?: (name: string) => string | undefined };
   json?: (body: unknown, status: number) => Response;
 }, tenant: string): Promise<Response | null> {
+  // Cloudflare Access (plano A do Google): JWT do Access válido para o
+  // e-mail da conta deste tenant vale como login do dono. Sem as vars do
+  // Access, verifyAccessRequest devolve null e nada muda.
+  try {
+    const claims = await verifyAccessRequest(c);
+    if (claims) {
+      const conta = await get<{ tenant_id: string }>(
+        "SELECT tenant_id FROM tenant_contas WHERE email = ?",
+        [claims.email.toLowerCase()],
+      ).catch(() => null);
+      if (conta && conta.tenant_id === tenant) return null;
+    }
+  } catch { /* Access inválido — cai para o token do app / PIN */ }
   const secret = await resolveOwnerSecret(c, tenant);
   if (!secret) {
     // Modo piloto SÓ quando ninguém configurou auth neste produto. Se

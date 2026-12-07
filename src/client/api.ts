@@ -7,6 +7,33 @@ export class ApiError extends Error {
 }
 
 const TOKEN_KEY = "facin_owner_token";
+const TENANT_KEY = "facin_tenant";
+
+/** Tenant do pedido: ?tenant= na URL (tem prioridade e fica salvo) ou o salvo. */
+export function getTenantSlug(): string | null {
+  try {
+    const fromUrl = new URLSearchParams(window.location.search).get("tenant");
+    if (fromUrl) {
+      localStorage.setItem(TENANT_KEY, fromUrl);
+      return fromUrl;
+    }
+    return localStorage.getItem(TENANT_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setTenantSlug(slug: string): void {
+  try {
+    localStorage.setItem(TENANT_KEY, slug);
+  } catch { /* sem storage, o tenant vai na URL */ }
+}
+
+export function clearTenantSlug(): void {
+  try {
+    localStorage.removeItem(TENANT_KEY);
+  } catch { /* sem storage, nada para limpar */ }
+}
 
 export function getOwnerToken(): string | null {
   try {
@@ -28,10 +55,11 @@ export function clearOwnerToken(): void {
   } catch { /* sem storage, nada para limpar */ }
 }
 
-/** Rotas que não pedem token: a agenda pública e o próprio login. */
+/** Rotas que não pedem token: a agenda pública, a auth de tenants e o próprio login. */
 function needsAuth(path: string): boolean {
   if (!path.startsWith("/api/")) return false;
   if (path.startsWith("/api/public/")) return false;
+  if (path.startsWith("/api/auth/")) return false;
   if (path === "/api/owner/login" || path === "/api/owner/setup" || path === "/api/owner/status") return false;
   return true;
 }
@@ -41,6 +69,11 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
   if (body) {
     headers["Content-Type"] = "application/json";
   }
+  // O tenant viaja no header em TODA chamada de API: é ele que isola uma
+  // barbearia da outra dentro do mesmo Worker (staging). O servidor valida
+  // o token do dono contra esse tenant — token de outro tenant dá 401.
+  const tenant = getTenantSlug();
+  if (tenant) headers["x-facin-tenant"] = tenant;
   if (needsAuth(path)) {
     const token = getOwnerToken();
     if (token) headers["Authorization"] = `Bearer ${token}`;

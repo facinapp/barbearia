@@ -2,7 +2,7 @@ import { createContext } from "preact";
 import { useContext } from "preact/hooks";
 import type {
   Appointment, Client, Staff, Service, Product, BlockedSlot, Stats, PaginatedState,
-  ClientLookup, StaffLookup, Mensagem, Settings, Folga,
+  ClientLookup, StaffLookup, Mensagem, Settings, Folga, LembretesFila, RetornoCliente,
 } from "./types";
 
 export interface AppContextValue {
@@ -98,6 +98,18 @@ export interface AppContextValue {
   folgas: Folga[];
   addFolga: (staffId: number, diaSemana: number) => Promise<void>;
   deleteFolga: (id: number) => Promise<void>;
+
+  // Fila de WhatsApp MANUAL (confirmação + lembretes) e retenção
+  lembretes: LembretesFila | null;
+  fetchLembretes: () => Promise<void>;
+  markLembreteEnviado: (id: number) => Promise<void>;
+  gerarLembretes: () => Promise<void>;
+  retorno: RetornoCliente[];
+  retornoDias: number;
+  fetchRetorno: () => Promise<void>;
+  confirmarSinal: (appointmentId: number) => Promise<void>;
+  venderProduto: (appointmentId: number, data: { produto_id: number; quantidade: number; forma_pagamento: string }) => Promise<void>;
+  registrarClubePagamento: (clientId: number, data: { forma_pagamento: string; valor?: number }) => Promise<void>;
 
   loading: boolean;
   error: string | null;

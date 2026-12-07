@@ -77,3 +77,40 @@ export async function ensureSeeded(): Promise<void> {
     seeded = false;
   }
 }
+
+/**
+ * Seed de um tenant novo (cadastro): os mesmos profissionais, serviços e
+ * produtos de exemplo do piloto, mas com o tenant_id do novo tenant e ids
+ * próprios (autoincremento). O tenant piloto ("default") continua sendo
+ * semeado por ensureSeeded; tenants novos nunca passam por ele, porque o
+ * seed global só insere quando a tabela está vazia no D1 inteiro.
+ * Idempotente: se o tenant já tem profissionais, não faz nada.
+ */
+export async function seedTenant(tenant: string): Promise<void> {
+  const existing = await get<{ count: number }>(
+    "SELECT COUNT(*) as count FROM staff WHERE tenant_id = ?", [tenant],
+  );
+  if ((existing?.count ?? 0) > 0) return;
+  for (const [, name, email, title, color] of STAFF) {
+    await run(
+      "INSERT INTO staff (tenant_id, name, email, title, color) VALUES (?, ?, ?, ?, ?)",
+      [tenant, name, email, title, color],
+    );
+  }
+  for (const [, name, description, duration, price, color, category] of SERVICES) {
+    await run(
+      "INSERT INTO services (tenant_id, name, description, duration, price, color, category) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      [tenant, name, description, duration, price, color, category],
+    );
+  }
+  for (const [, name, brand, category, price, cost, stock] of PRODUCTS) {
+    await run(
+      "INSERT INTO products (tenant_id, name, brand, category, price, cost, stock) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      [tenant, name, brand, category, price, cost, stock],
+    );
+  }
+  await run(
+    "INSERT OR IGNORE INTO tenants (tenant_id, nome, whatsapp) VALUES (?, '', '')",
+    [tenant],
+  );
+}

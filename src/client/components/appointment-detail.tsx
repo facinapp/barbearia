@@ -1,6 +1,6 @@
 import { useState } from "preact/hooks";
 import { useApp } from "../context";
-import { ArrowLeft, Trash2, Send, Clock, User, DollarSign } from "lucide-preact";
+import { ArrowLeft, Trash2, Send, Clock, User, DollarSign, MessageCircle } from "lucide-preact";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -10,6 +10,7 @@ import { StatusBadge } from "./status-badge";
 import { RescheduleAppointment } from "./reschedule-appointment";
 import { conflictsFrom, conflictSentence } from "@/lib/conflicts";
 import { formatBRL, formatISODateBR } from "../../shared/format";
+import { confirmacaoDonoMessage, waMeLink } from "../../shared/mensagens";
 import { FORMAS_PAGAMENTO } from "../types";
 
 const ROTULO_FORMA: Record<string, string> = {
@@ -22,14 +23,33 @@ export function AppointmentDetail() {
   const {
     selectedAppointment: apt, navigate, updateAppointment, deleteAppointment,
     addAppointmentNote, deleteAppointmentNote, staffLookup, setError,
+    settings, products, confirmarSinal, venderProduto,
+    lembretes, markLembreteEnviado,
   } = useApp();
   const [noteText, setNoteText] = useState("");
   const [rescheduling, setRescheduling] = useState(false);
   // Concluir pede a forma de pagamento antes de salvar — sem ela não há caixa.
   const [showPagamento, setShowPagamento] = useState(false);
   const [formaPagamento, setFormaPagamento] = useState("");
+  // Venda de produtos no atendimento.
+  const [vendaProdutoId, setVendaProdutoId] = useState("");
+  const [vendaQuantidade, setVendaQuantidade] = useState(1);
+  const [vendaForma, setVendaForma] = useState("pix");
 
   if (!apt) return null;
+
+  // Fila manual: a confirmação deste agendamento, se ainda estiver pendente.
+  const confirmacaoPendente = lembretes?.confirmar_hoje.find((f) => f.appointment_id === apt.id)
+    ?? lembretes?.lembretes.find((f) => f.appointment_id === apt.id && f.tipo === "confirmacao");
+  const confirmacaoTexto = confirmacaoDonoMessage({
+    shopName: settings?.nome || "Barbearia",
+    clientName: apt.client_name || "",
+    serviceName: (apt.appointment_services ?? []).map((s) => s.service_name || "").filter(Boolean).join(" + ") || "atendimento",
+    staffName: apt.staff_name || "a equipe",
+    date: apt.scheduled_date,
+    startTime: apt.start_time,
+  });
+  const confirmacaoLink = apt.client_phone ? waMeLink(apt.client_phone, confirmacaoTexto) : "";
 
   // Reassigning can now be refused, because the new person may already be busy.
   const save = async (patch: Partial<typeof apt>) => {
@@ -69,6 +89,31 @@ export function AppointmentDetail() {
     await addAppointmentNote(apt.id, noteText.trim());
     setNoteText("");
   };
+
+  const handleConfirmarSinal = async () => {
+    try {
+      await confirmarSinal(apt.id);
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  };
+
+  const handleVender = async () => {
+    if (!vendaProdutoId) { setError("Escolha o produto para vender."); return; }
+    try {
+      await venderProduto(apt.id, {
+        produto_id: Number(vendaProdutoId),
+        quantidade: vendaQuantidade,
+        forma_pagamento: vendaForma,
+      });
+      setVendaProdutoId("");
+      setVendaQuantidade(1);
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  };
+
+  const vendasTotal = (apt.vendas ?? []).reduce((s, v) => s + v.total, 0);
 
   return (
     <div className="space-y-6 p-6">
@@ -170,6 +215,114 @@ export function AppointmentDetail() {
         </div>
 
         <div className="space-y-6">
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="flex items-center gap-2 text-base"><MessageCircle className="h-4 w-4" /> WhatsApp</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <p className="text-sm text-muted-foreground">
+                O Facin não envia sozinho — toque e o WhatsApp abre no seu celular, com a mensagem pronta.
+              </p>
+              <p className="rounded-md border bg-muted/30 p-2.5 text-sm">“{confirmacaoTexto}”</p>
+              {confirmacaoLink ? (
+                <a
+                  href={confirmacaoLink}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-11 items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
+                  onClick={() => { if (confirmacaoPendente) void markLembreteEnviado(confirmacaoPendente.id); }}
+                >
+                  <Send className="h-4 w-4" /> Confirmar no WhatsApp
+                </a>
+              ) : (
+                <span className="text-sm text-muted-foreground">Sem WhatsApp válido para este cliente</span>
+              )}
+              {apt.status === "confirmed" && (
+                <p className="text-sm font-medium text-emerald-700">Confirmado ✓</p>
+              )}
+            </CardContent>
+          </Card>
+
+          {apt.sinal_valor !== undefined && apt.sinal_valor > 0 && (
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base">Sinal via Pix</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <p className="text-sm">
+                  Sinal de <strong>{formatBRL(apt.sinal_valor)}</strong> ·{" "}
+                  {apt.sinal_status === "confirmado" ? "recebido ✓"
+                    : apt.sinal_status === "isento" ? "isento (sem chave Pix configurada)"
+                    : "aguardando recebimento"}
+                </p>
+                {apt.sinal_status === "aguardando" && (
+                  <Button onClick={handleConfirmarSinal}>Confirmar sinal recebido</Button>
+                )}
+              </CardContent>
+            </Card>
+          )}
+          {apt.clube_cortesia === 1 && (
+            <p className="rounded-2xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-sm text-emerald-800">
+              Atendimento coberto pelo clube do cliente — valor 0 (cortesia).
+            </p>
+          )}
+
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base">Produtos vendidos</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {(!apt.vendas || apt.vendas.length === 0) ? (
+                <p className="text-sm text-muted-foreground">Nenhum produto vendido neste atendimento</p>
+              ) : (
+                <div className="space-y-2">
+                  {apt.vendas.map((v) => (
+                    <div key={v.id} className="flex items-center justify-between text-sm">
+                      <span>{v.produto_nome} × {v.quantidade}</span>
+                      <span className="font-medium">{formatBRL(v.total)}</span>
+                    </div>
+                  ))}
+                  <p className="flex items-center justify-between border-t pt-2 text-sm font-bold">
+                    <span>Total em produtos</span>
+                    <span>{formatBRL(vendasTotal)}</span>
+                  </p>
+                </div>
+              )}
+              <div className="space-y-2 border-t pt-3">
+                <Label className="text-xs text-muted-foreground">Vender produto neste atendimento</Label>
+                <select
+                  className="flex h-11 w-full rounded-md border border-input bg-background px-3 text-sm"
+                  value={vendaProdutoId}
+                  onChange={(e) => setVendaProdutoId((e.target as HTMLSelectElement).value)}
+                >
+                  <option value="">Escolher produto</option>
+                  {products.map((p) => (
+                    <option key={p.id} value={p.id}>{p.name} — {formatBRL(p.price)} (estoque: {p.stock})</option>
+                  ))}
+                </select>
+                <div className="flex gap-2">
+                  <Input
+                    type="number" min={1} max={100} value={vendaQuantidade}
+                    onChange={(e) => setVendaQuantidade(Math.max(1, Number((e.target as HTMLInputElement).value) || 1))}
+                    className="w-20"
+                    aria-label="Quantidade"
+                  />
+                  <select
+                    className="flex h-11 flex-1 rounded-md border border-input bg-background px-3 text-sm"
+                    value={vendaForma}
+                    onChange={(e) => setVendaForma((e.target as HTMLSelectElement).value)}
+                  >
+                    {FORMAS_PAGAMENTO.map((f) => (
+                      <option key={f.valor} value={f.valor}>{f.rotulo}</option>
+                    ))}
+                  </select>
+                  <Button onClick={handleVender}>Vender</Button>
+                </div>
+                <p className="text-xs text-muted-foreground">A venda baixa o estoque na hora — acima do estoque, é recusada.</p>
+              </div>
+            </CardContent>
+          </Card>
+
           <Card>
             <CardHeader className="pb-3">
               <CardTitle className="text-base">Serviços</CardTitle>

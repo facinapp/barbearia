@@ -2,6 +2,16 @@ export type View = "dashboard" | "calendar" | "appointments" | "clients" | "staf
 
 export type AppointmentStatus = "booked" | "confirmed" | "in_progress" | "completed" | "cancelled" | "no_show";
 
+export interface VendaProduto {
+  id: number;
+  produto_id: number;
+  produto_nome: string;
+  quantidade: number;
+  preco_unitario: number;
+  total: number;
+  forma_pagamento: string;
+}
+
 export interface Appointment {
   id: number;
   identifier: string;
@@ -14,6 +24,10 @@ export interface Appointment {
   total_price: number;
   forma_pagamento?: string;
   comissao_valor?: number;
+  sinal_valor?: number;
+  sinal_status?: string;
+  clube_cortesia?: number;
+  vendas?: VendaProduto[];
   notes: string;
   is_recurring: number;
   recurrence_interval: string;
@@ -51,6 +65,8 @@ export interface Client {
   email: string;
   phone: string;
   notes: string;
+  nao_receber_whatsapp?: number;
+  assinante_clube?: number;
   appointment_count?: number;
   created_at: string;
   updated_at: string;
@@ -172,6 +188,61 @@ export interface Settings {
   antecedencia_minima_min: number;
   intervalo_min: number;
   horarios: Record<string, DiaHorario>;
+  lembrete_janelas: number[];
+  retorno_dias: number;
+  sinal_tipo: "nenhum" | "fixo" | "percentual";
+  sinal_valor: number;
+  clube_nome: string;
+  clube_preco: number;
+  clube_cortes_mes: number;
+  clube_ativo: boolean;
+}
+
+/** Um item da fila de WhatsApp MANUAL (nada é enviado sozinho). */
+export interface LembreteItem {
+  id: number;
+  appointment_id: number;
+  identifier: string;
+  client_id: number;
+  client_name: string;
+  client_phone: string;
+  tipo: string;
+  janela_min: number | null;
+  mensagem: string;
+  enviar_apos: string;
+  status: string;
+  whatsapp_link: string;
+  scheduled_date: string;
+  start_time: string;
+  vencido: boolean;
+}
+
+export interface LembretesFila {
+  whatsapp_manual: boolean;
+  aviso: string;
+  confirmar_hoje: LembreteItem[];
+  confirmacoes: LembreteItem[];
+  lembretes: LembreteItem[];
+  enviados: LembreteItem[];
+}
+
+/** Cliente na lista "Hora de voltar" (sem visita há X dias). */
+export interface RetornoCliente {
+  client_id: number;
+  client_name: string;
+  client_phone: string;
+  ultima_visita: string;
+  dias_sem_visita: number;
+  mensagem: string;
+  whatsapp_link: string;
+}
+
+/** O que está ligado na porta de entrada (landing + login). */
+export interface AuthConfig {
+  google_enabled: boolean;
+  google_client_id?: string | null;
+  access_enabled: boolean;
+  email_enabled: boolean;
 }
 
 /** Folga fixa de um profissional num dia da semana (0 = domingo). */

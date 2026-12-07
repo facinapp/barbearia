@@ -11,6 +11,8 @@ export { getOwnerToken, clearOwnerToken } from "../api";
 export interface OwnerStatus {
   configurado: boolean;
   fonte: "env" | "d1" | null;
+  /** false quando a conta entra por e-mail/Google/Access, não por PIN. */
+  pin?: boolean;
 }
 
 export async function ownerStatus(): Promise<OwnerStatus> {

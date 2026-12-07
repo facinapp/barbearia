@@ -34,3 +34,44 @@ export function waMeLink(phone: string, message: string): string {
   if (!digits) return "";
   return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
 }
+
+/** Data AAAA-MM-DD em DD/MM/AAAA, sem depender do locale. */
+export function formatDataBR(dateISO: string): string {
+  const [y, m, d] = (dateISO ?? "").split("-");
+  return d && m && y ? `${d}/${m}/${y}` : dateISO;
+}
+
+/**
+ * Mensagem de CONFIRMAÇÃO que o dono envia ao cliente (1 toque no painel):
+ * "seu horário está confirmado". O envio acontece no WhatsApp do celular
+ * do dono, pelo número da barbearia — o app só deixa a mensagem pronta.
+ */
+export function confirmacaoDonoMessage(opts: {
+  shopName: string;
+  clientName: string;
+  serviceName: string;
+  staffName: string;
+  date: string; // YYYY-MM-DD
+  startTime: string; // HH:MM
+}): string {
+  return (
+    `Olá, ${primeiroNome(opts.clientName)}! Seu horário na ${opts.shopName} está confirmado:\n` +
+    `${opts.serviceName} com ${opts.staffName}, dia ${formatDataBR(opts.date)} às ${opts.startTime}.\n` +
+    `Te esperamos! Qualquer coisa, responde aqui.`
+  );
+}
+
+/** Mensagem de RETORNO para quem não aparece há um tempo. */
+export function retornoMessage(opts: {
+  shopName: string;
+  clientName: string;
+  diasSemVisita: number;
+}): string {
+  const dias = opts.diasSemVisita >= 30
+    ? `faz ${Math.round(opts.diasSemVisita / 30)} ${Math.round(opts.diasSemVisita / 30) === 1 ? "mês" : "meses"}`
+    : `faz ${opts.diasSemVisita} dias`;
+  return (
+    `Oi, ${primeiroNome(opts.clientName)}! Aqui é da ${opts.shopName} — ${dias} que você não aparece. ` +
+    `Que tal marcar um horário essa semana?`
+  );
+}

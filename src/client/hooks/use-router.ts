@@ -8,6 +8,7 @@ export interface RouteState {
 
 const VIEW_ROUTES: Record<string, View> = {
   "": "dashboard",
+  "painel": "dashboard",
   "dashboard": "dashboard",
   "calendar": "calendar",
   "appointments": "appointments",

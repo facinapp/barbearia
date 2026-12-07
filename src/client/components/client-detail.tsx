@@ -19,13 +19,15 @@ export function ClientDetail() {
   const [email, setEmail] = useState(client?.email || "");
   const [phone, setPhone] = useState(client?.phone || "");
   const [notes, setNotes] = useState(client?.notes || "");
+  const [naoReceber, setNaoReceber] = useState(client?.nao_receber_whatsapp === 1);
+  const [assinante, setAssinante] = useState(client?.assinante_clube === 1);
   const [showCreate, setShowCreate] = useState(false);
 
   if (!client) return null;
 
   const handleSave = async () => {
     if (!isValidPhoneBR(phone)) { setError("Informe o telefone com DDD, ex.: (11) 99999-9999"); return; }
-    await updateClient(client.id, { name, email, phone, notes });
+    await updateClient(client.id, { name, email, phone, notes, nao_receber_whatsapp: naoReceber ? 1 : 0, assinante_clube: assinante ? 1 : 0 });
     setEditing(false);
   };
 
@@ -73,9 +75,24 @@ export function ClientDetail() {
                 </div>
                 <div className="space-y-1.5"><Label>E-mail (opcional)</Label><Input value={email} onChange={(e) => setEmail((e.target as HTMLInputElement).value)} /></div>
                 <div className="space-y-1.5"><Label>Observações</Label><Textarea rows={3} value={notes} onChange={(e) => setNotes((e.target as HTMLTextAreaElement).value)} /></div>
+                <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium">
+                  <input type="checkbox" checked={naoReceber} onChange={(e) => setNaoReceber((e.target as HTMLInputElement).checked)} className="h-5 w-5 accent-emerald-700" />
+                  Não receber WhatsApp (opt-out)
+                </label>
+                <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium">
+                  <input type="checkbox" checked={assinante} onChange={(e) => setAssinante((e.target as HTMLInputElement).checked)} className="h-5 w-5 accent-emerald-700" />
+                  Assinante do clube
+                </label>
+                <p className="text-xs text-muted-foreground">Opt-out: o cliente não entra na fila de confirmação/lembrete nem na lista "Hora de voltar".</p>
               </>
             ) : (
               <>
+                {client.nao_receber_whatsapp === 1 && (
+                  <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800">Não recebe WhatsApp (opt-out).</p>
+                )}
+                {client.assinante_clube === 1 && (
+                  <p className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-800">Assinante do clube ✓</p>
+                )}
                 {client.phone && (() => {
                   const link = waMeLink(client.phone, `Oi ${client.name.split(" ")[0]}, tudo bem? Aqui é da barbearia.`);
                   return link ? (

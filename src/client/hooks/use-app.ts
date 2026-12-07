@@ -4,7 +4,7 @@ import { ownerLogout } from "../lib/auth";
 import { today } from "../lib/dates";
 import type {
   Appointment, Client, Staff, Service, Product, BlockedSlot, Stats, PaginatedState,
-  ClientLookup, StaffLookup, Mensagem, Settings, Folga,
+  ClientLookup, StaffLookup, Mensagem, Settings, Folga, LembretesFila, RetornoCliente,
 } from "../types";
 import type { AppContextValue } from "../context";
 
@@ -52,6 +52,11 @@ export function useAppState(isAgent: boolean, navigate: (to: string) => void): A
   // Configurações da barbearia
   const [settings, setSettings] = useState<Settings | null>(null);
   const [folgas, setFolgas] = useState<Folga[]>([]);
+
+  // Fila de WhatsApp MANUAL + retenção (fase 3)
+  const [lembretes, setLembretes] = useState<LembretesFila | null>(null);
+  const [retorno, setRetorno] = useState<RetornoCliente[]>([]);
+  const [retornoDias, setRetornoDias] = useState(30);
 
   // ── Fetch helpers ──
 
@@ -125,6 +130,17 @@ export function useAppState(isAgent: boolean, navigate: (to: string) => void): A
     setFolgas(data.folgas);
   }, []);
 
+  const fetchLembretes = useCallback(async () => {
+    const data = await api<LembretesFila>("GET", "/api/lembretes");
+    setLembretes(data);
+  }, []);
+
+  const fetchRetorno = useCallback(async () => {
+    const data = await api<{ retorno_dias: number; clientes: RetornoCliente[] }>("GET", "/api/retencao/retorno");
+    setRetorno(data.clientes);
+    setRetornoDias(data.retorno_dias);
+  }, []);
+
   // ── Initial load ──
 
   useEffect(() => {
@@ -143,6 +159,8 @@ export function useAppState(isAgent: boolean, navigate: (to: string) => void): A
           fetchMensagens(),
           fetchSettings(),
           fetchFolgas(),
+          fetchLembretes().catch(() => setLembretes(null)),
+          fetchRetorno().catch(() => setRetorno([])),
         ]);
       } catch (err) {
         setError((err as Error).message);
@@ -373,6 +391,39 @@ export function useAppState(isAgent: boolean, navigate: (to: string) => void): A
     await fetchFolgas();
   }, [fetchFolgas]);
 
+  // ── Fila de WhatsApp MANUAL + retenção (fase 3) ──
+
+  const markLembreteEnviado = useCallback(async (id: number) => {
+    await api("POST", `/api/lembretes/${id}/enviado`, {});
+    await Promise.all([fetchLembretes(), fetchAppointments(appointmentsPag, appointmentsSearch, appointmentsStatusFilter)]);
+  }, [fetchLembretes, fetchAppointments, appointmentsPag, appointmentsSearch, appointmentsStatusFilter]);
+
+  const gerarLembretes = useCallback(async () => {
+    await api("POST", "/api/lembretes/gerar", {});
+    await fetchLembretes();
+  }, [fetchLembretes]);
+
+  const confirmarSinal = useCallback(async (appointmentId: number) => {
+    await api("POST", `/api/appointments/${appointmentId}/sinal-confirmado`, {});
+    if (selectedAppointment && selectedAppointment.id === appointmentId) {
+      const res = await api<{ appointment: Appointment }>("GET", `/api/appointments/${appointmentId}`);
+      setSelectedAppointment(res.appointment);
+    }
+  }, [selectedAppointment]);
+
+  const venderProduto = useCallback(async (appointmentId: number, data: { produto_id: number; quantidade: number; forma_pagamento: string }) => {
+    await api("POST", `/api/appointments/${appointmentId}/vendas`, data);
+    if (selectedAppointment && selectedAppointment.id === appointmentId) {
+      const res = await api<{ appointment: Appointment }>("GET", `/api/appointments/${appointmentId}`);
+      setSelectedAppointment(res.appointment);
+    }
+    await Promise.all([fetchProducts(productsPag, productsSearch), fetchStats()]);
+  }, [selectedAppointment, fetchProducts, productsPag, productsSearch, fetchStats]);
+
+  const registrarClubePagamento = useCallback(async (clientId: number, data: { forma_pagamento: string; valor?: number }) => {
+    await api("POST", `/api/clients/${clientId}/clube-pagamento`, data);
+  }, []);
+
   const logout = useCallback(() => {
     ownerLogout();
     window.location.href = "/login";
@@ -396,6 +447,9 @@ export function useAppState(isAgent: boolean, navigate: (to: string) => void): A
     clientLookup, staffLookup,
     mensagens, createMensagem, markEnvioEnviado, deleteMensagem,
     settings, saveSettings, folgas, addFolga, deleteFolga,
+    lembretes, fetchLembretes, markLembreteEnviado, gerarLembretes,
+    retorno, retornoDias, fetchRetorno,
+    confirmarSinal, venderProduto, registrarClubePagamento,
     loading, error, setError,
   };
 }

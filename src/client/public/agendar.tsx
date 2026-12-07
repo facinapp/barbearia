@@ -36,6 +36,10 @@ interface BookingResult {
   total_price: number;
   pix_copia_cola: string | null;
   whatsapp_link: string | null;
+  sinal_valor?: number;
+  sinal_status?: string;
+  sinal_indisponivel?: boolean;
+  clube_cortesia?: boolean;
 }
 
 interface MeuAgendamento {
@@ -530,7 +534,20 @@ export function Agendar() {
               <p className="text-lg font-bold">{result.servicos.map((s) => s.name).join(" + ")} com {result.profissional_nome}</p>
               <p className="text-sm text-stone-600">{dateLabelBR(result.appointment.scheduled_date)} às {result.appointment.start_time} – {result.appointment.end_time}</p>
               <p className="mt-1 text-lg font-bold text-emerald-700">{formatBRL(result.total_price)}</p>
+              {result.clube_cortesia && (
+                <p className="mt-1 text-sm font-medium text-emerald-700">Coberto pelo seu clube — valor 0 neste atendimento ✓</p>
+              )}
             </div>
+            {result.sinal_valor !== undefined && result.sinal_valor > 0 && (
+              <div className="mt-3 rounded-[20px] bg-white p-4 text-left shadow-sm">
+                <p className="mb-1 text-sm font-semibold">Sinal via Pix — {formatBRL(result.sinal_valor)}</p>
+                <p className="text-sm text-stone-600">
+                  {result.sinal_status === "aguardando"
+                    ? "Pague o sinal abaixo para garantir o horário. O dono confirma o recebimento."
+                    : "O sinal não pôde ser cobrado por Pix agora — seu horário está agendado normalmente."}
+                </p>
+              </div>
+            )}
             {result.whatsapp_link && (
               <a
                 href={result.whatsapp_link}

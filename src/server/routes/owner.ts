@@ -17,7 +17,7 @@ import { query, get } from "../db.js";
 import { tenantId } from "../lib/tenancy.js";
 import {
   requireOwner, signOwnerToken, resolveOwnerSecret, verifyOwnerPin,
-  ownerAuthSource, createOwnerAuth, isValidPin,
+  ownerAuthSource, createOwnerAuth, isValidPin, getOwnerAuth,
 } from "../lib/auth.js";
 
 const ErrorSchema = z.object({ error: z.string() }).openapi("OwnerError");
@@ -32,12 +32,19 @@ export function registerOwnerRoutes(app: any): void {
       200: { description: "Status da auth do dono", content: { "application/json": { schema: z.object({
         configurado: z.boolean(),
         fonte: z.enum(["env", "d1"]).nullable(),
+        /** true quando o login por PIN vale neste tenant; contas de e-mail/
+         * Google/Access têm owner_auth com pin_hash vazio e entram pela
+         * landing, não pela tela de PIN. */
+        pin: z.boolean(),
       }) } } },
     },
   });
   app.openapi(status, async (c: any) => {
     const source = await ownerAuthSource(c, tenantId(c));
-    return c.json({ configurado: source !== null, fonte: source }, 200);
+    const envPin = typeof c.env?.FACIN_OWNER_PIN === "string" && (c.env.FACIN_OWNER_PIN as string).length > 0;
+    const row = source === "d1" ? await getOwnerAuth(tenantId(c)) : null;
+    const pin = envPin || (row ? row.pin_hash.length > 0 : false);
+    return c.json({ configurado: source !== null, fonte: source, pin }, 200);
   });
 
   const setup = createRoute({
@@ -119,6 +126,7 @@ export function registerOwnerRoutes(app: any): void {
         por_status: z.array(z.object({ status: z.string(), quantidade: z.number().int() })),
         por_forma_pagamento: z.array(z.object({ forma_pagamento: z.string(), quantidade: z.number().int(), valor: z.number() })),
         comissoes: z.array(z.object({ staff_id: z.number().int(), staff_name: z.string(), comissao: z.number() })),
+        vendas_hoje: z.object({ quantidade: z.number().int(), valor: z.number() }),
         proximos: z.array(z.object({ id: z.number().int(), start_time: z.string(), client_name: z.string(), staff_name: z.string(), total_price: z.number() })),
       }) } } },
       401: { description: "Não autorizado", content: { "application/json": { schema: ErrorSchema } } },
@@ -166,6 +174,12 @@ export function registerOwnerRoutes(app: any): void {
        ORDER BY a.start_time ASC LIMIT 3`,
       [tenant, today, nowTime],
     );
+    const vendasHoje = await get<{ quantidade: number; valor: number }>(
+      `SELECT COUNT(*) as quantidade, COALESCE(SUM(v.preco_unitario * v.quantidade), 0) as valor
+       FROM vendas_produtos v JOIN appointments a ON a.id = v.appointment_id
+       WHERE v.tenant_id = ? AND a.scheduled_date = ?`,
+      [tenant, today],
+    );
     return c.json({
       data: today,
       quantidade: total?.count || 0,
@@ -173,6 +187,7 @@ export function registerOwnerRoutes(app: any): void {
       por_status: byStatus,
       por_forma_pagamento: byForma,
       comissoes,
+      vendas_hoje: { quantidade: vendasHoje?.quantidade || 0, valor: vendasHoje?.valor || 0 },
       proximos: next,
     }, 200);
   });

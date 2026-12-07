@@ -33,6 +33,15 @@ import { digitsOnly, isValidPhoneBR } from "../../shared/format.ts";
 import {
   getSettings, horarioDoDia, isFolga, type Settings,
 } from "../lib/settings.js";
+import { calcularSinal, clubeStatus, mesDe } from "../lib/retencao.js";
+import {
+  gerarFilaParaAgendamento, carregarAgendamentoFila,
+  limparFilaPendente, cancelarFilaPendente,
+} from "../lib/lembretes.js";
+
+// Normaliza um telefone guardado no banco para só dígitos, dentro do SQL
+// (o seed guarda "(11) 99999-0001"; o agendamento público guarda dígitos).
+const PHONE_NORM = "REPLACE(REPLACE(REPLACE(REPLACE(phone, ' ', ''), '(', ''), ')', ''), '-', '')";
 
 const ErrorSchema = z.object({ error: z.string() }).openapi("PublicError");
 
@@ -246,6 +255,8 @@ export function registerPublicRoutes(app: any): void {
         servicos: z.array(ServicoResumoSchema),
         profissional_nome: z.string(),
         total_price: z.number(), pix_copia_cola: z.string().nullable(), whatsapp_link: z.string().nullable(),
+        sinal_valor: z.number(), sinal_status: z.string(), sinal_indisponivel: z.boolean(),
+        clube_cortesia: z.boolean(),
       }) } } },
       400: { description: "Dados inválidos", content: { "application/json": { schema: ErrorSchema } } },
       404: { description: "Serviço ou profissional não encontrado", content: { "application/json": { schema: ErrorSchema } } },
@@ -266,7 +277,7 @@ export function registerPublicRoutes(app: any): void {
     const services = await loadServices(tenant, ids);
     if (!services) return c.json({ error: "Serviço não encontrado." }, 404);
     const totalDuration = services.reduce((sum, s) => sum + s.duration, 0);
-    const totalPrice = services.reduce((sum, s) => sum + s.price, 0);
+    let totalPrice = services.reduce((sum, s) => sum + s.price, 0);
 
     if (isPastDate(body.data)) {
       return c.json({ error: "Não dá para agendar num dia que já passou." }, 400);
@@ -310,8 +321,10 @@ export function registerPublicRoutes(app: any): void {
     const staffId = staff.id;
     const staffName = staff.name;
 
+    // O telefone no banco pode estar formatado "(11) 99999-0001" (seed) ou
+    // só dígitos — a busca normaliza os dois lados para não duplicar o cliente.
     let client = await get<{ id: number }>(
-      "SELECT id FROM clients WHERE tenant_id = ? AND phone = ?", [tenant, phone],
+      `SELECT id FROM clients WHERE tenant_id = ? AND ${PHONE_NORM} = ?`, [tenant, phone],
     );
     if (!client) {
       const result = await run(
@@ -321,11 +334,43 @@ export function registerPublicRoutes(app: any): void {
       client = { id: Number(result.lastInsertRowid) };
     }
 
+    // Clube de assinaturas: assinante com cortesia disponível no mês não
+    // paga este atendimento (valor 0, registrado como cortesia do clube).
+    let clubeCortesia = false;
+    const clientRow = await get<{ id: number; assinante_clube: number }>(
+      "SELECT id, assinante_clube FROM clients WHERE id = ? AND tenant_id = ?", [client.id, tenant],
+    );
+    if (clientRow) {
+      const clube = await clubeStatus(tenant, settings, clientRow, mesDe(body.data));
+      if (clube.cortesiaDisponivel) {
+        totalPrice = 0;
+        clubeCortesia = true;
+      }
+    }
+
+    // Sinal via Pix: valor fixo ou % do total. Sem chave Pix configurada o
+    // sinal NÃO pode ser exigido — o agendamento segue normal e a resposta
+    // avisa (sinal_indisponivel), sem quebrar nada.
+    const sinalValor = calcularSinal(settings.sinal_tipo, settings.sinal_valor, totalPrice);
+    const pixChave = c.env?.FACIN_PIX_CHAVE as string | undefined;
+    const pixConfigurado = !!pixChave;
+    const sinalStatus = sinalValor > 0 ? (pixConfigurado ? "aguardando" : "isento") : "";
+
     const identifier = await nextAppointmentIdentifier(tenant);
+    const sinalPix = sinalValor > 0 && pixConfigurado
+      ? buildPixPayload({
+          chave: pixChave,
+          nome: (c.env?.FACIN_PIX_NOME as string) || shopName(c, settings),
+          cidade: (c.env?.FACIN_PIX_CIDADE as string) || "BRASIL",
+          valor: sinalValor,
+          txid: `${identifier}SINAL`,
+        })
+      : null;
     const created = await run(
-      `INSERT INTO appointments (tenant_id, identifier, client_id, staff_id, scheduled_date, start_time, end_time, total_price, notes, is_recurring, recurrence_interval)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [tenant, identifier, client.id, staffId, body.data, body.horario, endTime, totalPrice, "", 0, ""],
+      `INSERT INTO appointments (tenant_id, identifier, client_id, staff_id, scheduled_date, start_time, end_time, total_price, notes, is_recurring, recurrence_interval, sinal_valor, sinal_status, sinal_pix, clube_cortesia)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [tenant, identifier, client.id, staffId, body.data, body.horario, endTime, totalPrice, "", 0, "",
+       sinalValor, sinalStatus, sinalPix ?? "", clubeCortesia ? 1 : 0],
     );
     for (const svc of services) {
       await run(
@@ -334,8 +379,15 @@ export function registerPublicRoutes(app: any): void {
       );
     }
 
-    const pixChave = c.env?.FACIN_PIX_CHAVE as string | undefined;
-    const pix = pixChave && totalPrice > 0
+    // Fila de WhatsApp MANUAL: confirmação + lembretes entram na fila do
+    // dono (nada é enviado sozinho). Se a fila falhar, o agendamento já
+    // existe — o dono regenera a fila no painel (POST /api/lembretes/gerar).
+    try {
+      const aptFila = await carregarAgendamentoFila(tenant, Number(created.lastInsertRowid));
+      if (aptFila) await gerarFilaParaAgendamento(tenant, shopName(c, settings), aptFila, settings.lembrete_janelas);
+    } catch { /* fila é regenerável; o agendamento não pode falhar por ela */ }
+
+    const pix = sinalPix ?? (pixChave && totalPrice > 0
       ? buildPixPayload({
           chave: pixChave,
           nome: (c.env?.FACIN_PIX_NOME as string) || shopName(c, settings),
@@ -343,7 +395,7 @@ export function registerPublicRoutes(app: any): void {
           valor: totalPrice,
           txid: identifier,
         })
-      : null;
+      : null);
     const shopPhone = shopWhatsApp(c, settings);
     const whatsapp = shopPhone
       ? buildWhatsAppLink(shopPhone, confirmMessage({
@@ -361,6 +413,10 @@ export function registerPublicRoutes(app: any): void {
       total_price: totalPrice,
       pix_copia_cola: pix,
       whatsapp_link: whatsapp,
+      sinal_valor: sinalValor,
+      sinal_status: sinalStatus,
+      sinal_indisponivel: sinalValor > 0 && !pixConfigurado,
+      clube_cortesia: clubeCortesia,
     }, 201);
   });
 
@@ -382,7 +438,7 @@ export function registerPublicRoutes(app: any): void {
        FROM appointments a
        LEFT JOIN clients cl ON cl.id = a.client_id
        LEFT JOIN staff s ON s.id = a.staff_id
-       WHERE a.tenant_id = ? AND a.identifier = ? AND cl.phone = ?`,
+       WHERE a.tenant_id = ? AND a.identifier = ? AND ${PHONE_NORM.replaceAll("phone", "cl.phone")} = ?`,
       [tenant, codigo.trim().toUpperCase(), phone],
     );
     if (!apt) return null;
@@ -458,6 +514,7 @@ export function registerPublicRoutes(app: any): void {
       "UPDATE appointments SET status = 'cancelled', updated_at = datetime('now') WHERE id = ? AND tenant_id = ?",
       [apt.id, tenant],
     );
+    await cancelarFilaPendente(tenant, apt.id as number);
     return c.json({ ok: true }, 200);
   });
 
@@ -548,6 +605,13 @@ export function registerPublicRoutes(app: any): void {
       "UPDATE appointments SET staff_id = ?, scheduled_date = ?, start_time = ?, end_time = ?, updated_at = datetime('now') WHERE id = ? AND tenant_id = ?",
       [staff.id, body.data, body.horario, endTime, apt.id, tenant],
     );
+    // Remarcação recalcula a fila: limpa os lembretes pendentes e gera de
+    // novo com a data/hora novas (idempotente — não duplica).
+    try {
+      await limparFilaPendente(tenant, apt.id as number);
+      const aptFila = await carregarAgendamentoFila(tenant, apt.id as number);
+      if (aptFila) await gerarFilaParaAgendamento(tenant, shopName(c, settings), aptFila, settings.lembrete_janelas);
+    } catch { /* fila é regenerável no painel */ }
     return c.json({
       appointment: {
         identifier: apt.identifier as string, scheduled_date: body.data,

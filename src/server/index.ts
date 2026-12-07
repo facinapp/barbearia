@@ -8,9 +8,14 @@ import { tenantMiddleware } from "./routes/tenancy.js";
 import { registerPublicRoutes } from "./routes/public.js";
 import { registerOwnerRoutes } from "./routes/owner.js";
 import { registerSettingsRoutes } from "./routes/settings.js";
+import { registerLembretesRoutes } from "./routes/lembretes.js";
+import { registerRetencaoRoutes } from "./routes/retencao.js";
+import { registerAuthRoutes } from "./routes/auth.js";
 import { isValidPhoneBR } from "../shared/format.ts";
 import { registerMensagensRoutes } from "./routes/mensagens.js";
 import { requireOwner } from "./lib/auth.js";
+import { cancelarFilaPendente, gerarFilaParaAgendamento, carregarAgendamentoFila } from "./lib/lembretes.js";
+import { getSettings } from "./lib/settings.js";
 
 type Env = { Bindings: { DB: D1Database } };
 
@@ -39,6 +44,7 @@ app.use("*", async (c: any, next: () => Promise<void>) => {
   if (!path.startsWith("/api/")) { await next(); return; }
   const aberto =
     path.startsWith("/api/public/") ||
+    path.startsWith("/api/auth/") ||
     path === "/api/owner/login" ||
     path === "/api/owner/setup" ||
     path === "/api/owner/status" ||
@@ -55,6 +61,9 @@ registerPublicRoutes(app);
 registerOwnerRoutes(app);
 registerSettingsRoutes(app);
 registerMensagensRoutes(app);
+registerLembretesRoutes(app);
+registerRetencaoRoutes(app);
+registerAuthRoutes(app);
 
 // ── Shared Schemas ─────────────────────────────────────────────────
 
@@ -77,6 +86,8 @@ const ClientSchema = z.object({
   email: z.string(),
   phone: z.string(),
   notes: z.string(),
+  nao_receber_whatsapp: z.number().int().optional().describe("1 = o cliente pediu para não receber WhatsApp; a fila de lembretes o ignora"),
+  assinante_clube: z.number().int().optional().describe("1 = assinante do clube da barbearia"),
   appointment_count: z.number().int().optional(),
   created_at: z.string(),
   updated_at: z.string(),
@@ -137,6 +148,14 @@ const AppointmentSchema = z.object({
   total_price: z.number(),
   forma_pagamento: z.string().optional().describe("Como o cliente pagou ao concluir: pix, dinheiro ou cartao"),
   comissao_valor: z.number().optional().describe("Comissão do profissional neste atendimento, travada na conclusão"),
+  sinal_valor: z.number().optional().describe("Sinal via Pix deste agendamento, em R$; 0 = sem sinal"),
+  sinal_status: z.string().optional().describe("'' | aguardando | confirmado | isento (sem chave Pix configurada)"),
+  clube_cortesia: z.number().int().optional().describe("1 = atendimento coberto pelo clube do cliente (valor 0)"),
+  vendas: z.array(z.object({
+    id: z.number().int(), produto_id: z.number().int(), produto_nome: z.string(),
+    quantidade: z.number().int(), preco_unitario: z.number(), total: z.number(),
+    forma_pagamento: z.string(),
+  })).optional().describe("Produtos vendidos neste atendimento"),
   notes: z.string(),
   is_recurring: z.number().int(),
   recurrence_interval: z.string(),
@@ -436,6 +455,15 @@ app.openapi(getAppointment, async (c) => {
   );
   apt.appointment_notes = notes;
 
+  const vendas = await query<Record<string, unknown>>(
+    `SELECT v.id, v.product_id, COALESCE(p.name, '') as produto_nome, v.quantidade,
+            v.preco_unitario, v.preco_unitario * v.quantidade as total, v.forma_pagamento
+     FROM vendas_produtos v LEFT JOIN products p ON p.id = v.product_id
+     WHERE v.appointment_id = ? AND v.tenant_id = ? ORDER BY v.id ASC`,
+    [id, tenantId(c)],
+  );
+  apt.vendas = vendas;
+
   return c.json({ appointment: apt }, 200);
 });
 
@@ -530,6 +558,15 @@ app.openapi(createAppointment, async (c) => {
      WHERE a.id = ? AND a.tenant_id = ?`,
     [aptId, tenantId(c)],
   );
+
+  // Agendamento criado pelo dono também entra na fila manual de WhatsApp.
+  try {
+    const settings = await getSettings(tenantId(c));
+    const aptFila = await carregarAgendamentoFila(tenantId(c), Number(aptId));
+    if (aptFila) {
+      await gerarFilaParaAgendamento(tenantId(c), settings.nome || "Barbearia", aptFila, settings.lembrete_janelas);
+    }
+  } catch { /* fila é regenerável no painel */ }
 
   return c.json({ appointment: apt }, 201);
 });
@@ -635,6 +672,10 @@ app.openapi(updateAppointment, async (c) => {
   }
   sets.push("updated_at = datetime('now')");
   await run(`UPDATE appointments SET ${sets.join(", ")} WHERE id = ? AND tenant_id = ?`, [...params, id, tenantId(c)]);
+  // Cancelar pelo painel também cancela a fila de WhatsApp do agendamento.
+  if (status === "cancelled") {
+    await cancelarFilaPendente(tenantId(c), Number(id));
+  }
   return c.json({ ok: true }, 200);
 });
 
@@ -791,6 +832,8 @@ const createClient = createRoute({
       email: z.string().optional(),
       phone: z.string().optional(),
       notes: z.string().optional(),
+      nao_receber_whatsapp: z.number().int().min(0).max(1).optional(),
+      assinante_clube: z.number().int().min(0).max(1).optional(),
     }) } } },
   },
   responses: {
@@ -807,8 +850,9 @@ app.openapi(createClient, async (c) => {
     return c.json({ error: "Informe o telefone do cliente com DDD." }, 400);
   }
   const result = await run(
-    "INSERT INTO clients (tenant_id, name, email, phone, notes) VALUES (?, ?, ?, ?, ?)",
-    [tenantId(c), body.name, body.email || "", body.phone || "", body.notes || ""],
+    "INSERT INTO clients (tenant_id, name, email, phone, notes, nao_receber_whatsapp, assinante_clube) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    [tenantId(c), body.name, body.email || "", body.phone || "", body.notes || "",
+     body.nao_receber_whatsapp ?? 0, body.assinante_clube ?? 0],
   );
   const client = await get<Record<string, unknown>>("SELECT * FROM clients WHERE id = ? AND tenant_id = ?", [result.lastInsertRowid, tenantId(c)]);
   return c.json({ client }, 201);
@@ -824,6 +868,8 @@ const updateClient = createRoute({
       email: z.string().optional(),
       phone: z.string().optional(),
       notes: z.string().optional(),
+      nao_receber_whatsapp: z.number().int().min(0).max(1).optional(),
+      assinante_clube: z.number().int().min(0).max(1).optional(),
     }) } } },
   },
   responses: { 200: { description: "Updated", content: { "application/json": { schema: OkSchema } } } },
@@ -832,6 +878,10 @@ const updateClient = createRoute({
 app.openapi(updateClient, async (c) => {
   const { id } = c.req.valid("param");
   const body = c.req.valid("json");
+  // Marcar/desmarcar assinante do clube registra a data de início.
+  if (body.assinante_clube === 1) {
+    (body as Record<string, unknown>).clube_desde = new Date().toISOString().split("T")[0];
+  }
   const sets: string[] = [];
   const params: unknown[] = [];
   for (const [key, val] of Object.entries(body)) {

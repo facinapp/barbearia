@@ -16,6 +16,7 @@ interface CaixaDoDia {
   por_status: { status: string; quantidade: number }[];
   por_forma_pagamento: { forma_pagamento: string; quantidade: number; valor: number }[];
   comissoes: { staff_id: number; staff_name: string; comissao: number }[];
+  vendas_hoje?: { quantidade: number; valor: number };
   proximos: { id: number; start_time: string; client_name: string; staff_name: string; total_price: number }[];
 }
 
@@ -26,13 +27,14 @@ const ROTULO_FORMA: Record<string, string> = {
 };
 
 export function Dashboard() {
-  const { stats, navigate, calendarAppointments } = useApp();
+  const { stats, navigate, calendarAppointments, lembretes } = useApp();
   const [caixa, setCaixa] = useState<CaixaDoDia | null>(null);
 
   useEffect(() => {
     api<CaixaDoDia>("GET", "/api/caixa-do-dia").then(setCaixa).catch(() => setCaixa(null));
   }, []);
 
+  const confirmarHoje = lembretes?.confirmar_hoje.length ?? 0;
   const todayStr = today();
   const todayAppointments = calendarAppointments
     .filter((a) => a.scheduled_date === todayStr)
@@ -49,8 +51,22 @@ export function Dashboard() {
     <div className="space-y-6 p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold tracking-tight">Painel — Hoje</h1>
-        <Button onClick={() => window.open("/agendar", "_blank")}>Ver página pública</Button>
+        <Button onClick={() => window.open("/loja", "_blank")}>Ver página pública</Button>
       </div>
+
+      {confirmarHoje > 0 && (
+        <Card className="border-emerald-200 bg-emerald-50/60">
+          <CardContent className="flex flex-wrap items-center gap-4 p-5">
+            <div>
+              <p className="font-bold text-emerald-800">
+                {confirmarHoje} {confirmarHoje === 1 ? "agendamento" : "agendamentos"} para confirmar hoje no WhatsApp
+              </p>
+              <p className="text-sm text-muted-foreground">Toque e o WhatsApp abre no seu celular, com a mensagem pronta — nada é enviado sozinho.</p>
+            </div>
+            <Button className="ml-auto" onClick={() => navigate("/messages")}>Confirmar no WhatsApp</Button>
+          </CardContent>
+        </Card>
+      )}
 
       {caixa && (
         <Card className="border-emerald-200 bg-emerald-50/60">
@@ -91,6 +107,14 @@ export function Dashboard() {
                   </span>
                 ))}
               </div>
+            </CardContent>
+          )}
+          {caixa.vendas_hoje && caixa.vendas_hoje.quantidade > 0 && (
+            <CardContent className="border-t border-emerald-100 px-5 py-3">
+              <p className="text-sm">
+                Produtos vendidos hoje: <strong className="text-emerald-800">{formatBRL(caixa.vendas_hoje.valor)}</strong>
+                {" "}({caixa.vendas_hoje.quantidade} {caixa.vendas_hoje.quantidade === 1 ? "item" : "itens"})
+              </p>
             </CardContent>
           )}
         </Card>

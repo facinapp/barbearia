@@ -70,6 +70,14 @@ export function SettingsView() {
         antecedencia_minima_min: form.antecedencia_minima_min,
         intervalo_min: form.intervalo_min,
         horarios: form.horarios,
+        lembrete_janelas: form.lembrete_janelas,
+        retorno_dias: form.retorno_dias,
+        sinal_tipo: form.sinal_tipo,
+        sinal_valor: form.sinal_valor,
+        clube_nome: form.clube_nome,
+        clube_preco: form.clube_preco,
+        clube_cortes_mes: form.clube_cortes_mes,
+        clube_ativo: form.clube_ativo,
       });
       setSaved(true);
     } catch (err) {
@@ -186,6 +194,132 @@ export function SettingsView() {
             </select>
             <p className="text-xs text-muted-foreground">De quanto em quanto tempo aparece um horário novo na agenda.</p>
           </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-lg">WhatsApp — confirmação e lembrete</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <p className="text-sm text-muted-foreground">
+            O Facin não envia sozinho: a confirmação e os lembretes entram numa fila e você envia com 1 toque,
+            abrindo o WhatsApp no seu celular, com a mensagem pronta. Sem custo e sem automação.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {[
+              { valor: 1440, rotulo: "1 dia antes" },
+              { valor: 120, rotulo: "2 horas antes" },
+              { valor: 30, rotulo: "30 min antes" },
+            ].map((j) => {
+              const ativo = form.lembrete_janelas.includes(j.valor);
+              return (
+                <button
+                  key={j.valor}
+                  onClick={() => {
+                    const next = ativo
+                      ? form.lembrete_janelas.filter((x) => x !== j.valor)
+                      : [...form.lembrete_janelas, j.valor].sort((a, b) => b - a);
+                    setForm({ ...form, lembrete_janelas: next });
+                    setSaved(false);
+                  }}
+                  className={`min-h-11 rounded-full px-4 text-sm font-medium transition-all active:scale-95 ${
+                    ativo ? "bg-emerald-700 text-white shadow-md" : "bg-secondary text-secondary-foreground"
+                  }`}
+                >
+                  {ativo ? "✓ " : ""}{j.rotulo}
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-xs text-muted-foreground">Escolha pelo menos uma janela — a confirmação do agendamento entra na fila sempre, na hora.</p>
+          <div className="space-y-1.5">
+            <Label htmlFor="cfg-retorno">Lembrete de retorno — clientes sem visita há</Label>
+            <select
+              id="cfg-retorno"
+              className="flex h-11 w-full rounded-md border border-input bg-background px-3 text-sm"
+              value={form.retorno_dias}
+              onChange={(e) => { setForm({ ...form, retorno_dias: Number((e.target as HTMLSelectElement).value) }); setSaved(false); }}
+            >
+              {[15, 30, 45, 60, 90].map((d) => (
+                <option key={d} value={d}>{d} dias</option>
+              ))}
+            </select>
+            <p className="text-xs text-muted-foreground">Quem passar desse tempo sem aparecer entra na lista "Hora de voltar" em Mensagens.</p>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-lg">Sinal via Pix</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <div className="space-y-1.5">
+            <Label htmlFor="cfg-sinal-tipo">Exigir sinal ao agendar</Label>
+            <select
+              id="cfg-sinal-tipo"
+              className="flex h-11 w-full rounded-md border border-input bg-background px-3 text-sm"
+              value={form.sinal_tipo}
+              onChange={(e) => { setForm({ ...form, sinal_tipo: (e.target as HTMLSelectElement).value as Settings["sinal_tipo"] }); setSaved(false); }}
+            >
+              <option value="nenhum">Sem sinal</option>
+              <option value="fixo">Valor fixo em R$</option>
+              <option value="percentual">% do valor do agendamento</option>
+            </select>
+          </div>
+          {form.sinal_tipo !== "nenhum" && (
+            <div className="space-y-1.5">
+              <Label htmlFor="cfg-sinal-valor">{form.sinal_tipo === "fixo" ? "Valor do sinal (R$)" : "Percentual do sinal (%)"}</Label>
+              <Input
+                id="cfg-sinal-valor" type="number" min={0} step={form.sinal_tipo === "fixo" ? 1 : 5}
+                value={form.sinal_valor}
+                onChange={(e) => { setForm({ ...form, sinal_valor: Number((e.target as HTMLInputElement).value) || 0 }); setSaved(false); }}
+              />
+              <p className="text-xs text-muted-foreground">
+                O cliente recebe o Pix copia-e-cola do sinal ao agendar. Você confirma o recebimento à mão no detalhe do agendamento — sem webhook.
+              </p>
+            </div>
+          )}
+          <p className="text-xs text-muted-foreground">
+            Sem a chave Pix configurada no Worker, o sinal não pode ser exigido: o agendamento segue normal e o painel avisa.
+          </p>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-lg">Clube de assinaturas</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium">
+            <input
+              type="checkbox"
+              checked={form.clube_ativo}
+              onChange={(e) => { setForm({ ...form, clube_ativo: (e.target as HTMLInputElement).checked }); setSaved(false); }}
+              className="h-5 w-5 accent-emerald-700"
+            />
+            Clube ativo
+          </label>
+          {form.clube_ativo && (
+            <div className="grid gap-4 sm:grid-cols-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="cfg-clube-nome">Nome do clube</Label>
+                <Input id="cfg-clube-nome" value={form.clube_nome} onChange={(e) => { setForm({ ...form, clube_nome: (e.target as HTMLInputElement).value }); setSaved(false); }} placeholder="Ex.: Clube Facin" />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="cfg-clube-preco">Preço mensal (R$)</Label>
+                <Input id="cfg-clube-preco" type="number" min={0} step={1} value={form.clube_preco} onChange={(e) => { setForm({ ...form, clube_preco: Number((e.target as HTMLInputElement).value) || 0 }); setSaved(false); }} />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="cfg-clube-cortes">Cortes inclusos / mês</Label>
+                <Input id="cfg-clube-cortes" type="number" min={0} max={31} value={form.clube_cortes_mes} onChange={(e) => { setForm({ ...form, clube_cortes_mes: Number((e.target as HTMLInputElement).value) || 0 }); setSaved(false); }} />
+              </div>
+            </div>
+          )}
+          <p className="text-xs text-muted-foreground">
+            O assinante marca os serviços inclusos sem pagar na hora (valor 0, registrado como cortesia). O pagamento mensal do clube é registrado à mão, no detalhe do cliente — sem cobrança automática.
+          </p>
         </CardContent>
       </Card>
 

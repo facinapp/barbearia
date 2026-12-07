@@ -1,14 +1,29 @@
 import { useState } from "preact/hooks";
 import { useApp } from "../context";
-import { MessageCircle, Send, Trash2 } from "lucide-preact";
+import { MessageCircle, Send, Trash2, Clock, RotateCcw } from "lucide-preact";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { renderMensagem, waMeLink } from "../../shared/mensagens";
-import { isValidPhoneBR } from "../../shared/format";
+import { isValidPhoneBR, formatISODateBR } from "../../shared/format";
 import { DateInput, TimeInput } from "./date-input";
-import type { Mensagem } from "../types";
+import type { Mensagem, LembreteItem } from "../types";
+
+function janelaRotulo(item: LembreteItem): string {
+  if (item.tipo === "confirmacao") return "Confirmar";
+  if (item.janela_min === 1440) return "Lembrete · 1 dia antes";
+  if (item.janela_min === 120) return "Lembrete · 2h antes";
+  if (item.janela_min === 30) return "Lembrete · 30 min antes";
+  if (item.janela_min) return `Lembrete · ${item.janela_min} min antes`;
+  return "Lembrete";
+}
+
+function enviarAposRotulo(enviarApos: string): string {
+  if (!enviarApos) return "";
+  const [data, hora] = enviarApos.split("T");
+  return `${formatISODateBR(data)} às ${hora}`;
+}
 
 function formatAgendarPara(value: string): string {
   if (!value) return "Enviar quando quiser";
@@ -18,7 +33,8 @@ function formatAgendarPara(value: string): string {
 }
 
 export function MessagesView() {
-  const { clients, mensagens, createMensagem, markEnvioEnviado, deleteMensagem, setError } = useApp();
+  const { clients, mensagens, createMensagem, markEnvioEnviado, deleteMensagem, setError,
+    lembretes, markLembreteEnviado, gerarLembretes, retorno, retornoDias, fetchLembretes } = useApp();
   const [texto, setTexto] = useState("");
   const [agendarData, setAgendarData] = useState("");
   const [agendarHora, setAgendarHora] = useState("");
@@ -116,6 +132,122 @@ export function MessagesView() {
           WhatsApp abre no seu celular, com a mensagem pronta — é só enviar. O envio sai do número da barbearia, sem custo.
         </p>
       </div>
+
+      {/* Fila manual de confirmação + lembretes (fase 3) */}
+      <Card className="border-emerald-200 bg-emerald-50/60">
+        <CardHeader className="flex flex-row items-center justify-between gap-3">
+          <div>
+            <CardTitle className="flex items-center gap-2"><Clock className="h-5 w-5" /> Confirmar hoje</CardTitle>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Agendamentos de hoje esperando confirmação — toque e o WhatsApp abre no seu celular com a mensagem pronta.
+            </p>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => { void gerarLembretes(); void fetchLembretes(); }}>Atualizar fila</Button>
+        </CardHeader>
+        <CardContent className="space-y-2">
+          {(!lembretes || lembretes.confirmar_hoje.length === 0) && (
+            <p className="text-sm text-muted-foreground">Nada para confirmar hoje.</p>
+          )}
+          {(lembretes?.confirmar_hoje ?? []).map((item) => (
+            <div key={item.id} className="flex flex-wrap items-center gap-2 rounded-md border bg-white p-3">
+              <div className="min-w-0 flex-1">
+                <p className="font-medium">{item.client_name} · {item.identifier}</p>
+                <p className="text-sm text-muted-foreground">{formatISODateBR(item.scheduled_date)} às {item.start_time}</p>
+                <p className="mt-1 text-sm text-muted-foreground">“{item.mensagem}”</p>
+              </div>
+              {item.whatsapp_link ? (
+                <a
+                  href={item.whatsapp_link}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-11 items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
+                  onClick={() => { void markLembreteEnviado(item.id); }}
+                >
+                  <Send className="h-4 w-4" /> Confirmar no WhatsApp
+                </a>
+              ) : (
+                <span className="text-sm text-muted-foreground">Sem WhatsApp válido</span>
+              )}
+            </div>
+          ))}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Lembretes para enviar</CardTitle>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Lembretes de 1 dia / 2h antes (conforme as Configurações). Na hora, você toca e envia pelo seu celular — nada sai sozinho.
+          </p>
+        </CardHeader>
+        <CardContent className="space-y-2">
+          {(!lembretes || lembretes.lembretes.length === 0) && (
+            <p className="text-sm text-muted-foreground">Nenhum lembrete pendente.</p>
+          )}
+          {(lembretes?.lembretes ?? []).map((item) => (
+            <div key={item.id} className="flex flex-wrap items-center gap-2 rounded-md border p-3">
+              <div className="min-w-0 flex-1">
+                <p className="font-medium">{item.client_name} · {item.identifier}</p>
+                <p className="text-sm text-muted-foreground">
+                  {janelaRotulo(item)} · enviar {enviarAposRotulo(item.enviar_apos)}
+                  {item.vencido ? " · na hora de enviar" : ""} · {formatISODateBR(item.scheduled_date)} às {item.start_time}
+                </p>
+                <p className="mt-1 text-sm text-muted-foreground">“{item.mensagem}”</p>
+              </div>
+              {item.whatsapp_link ? (
+                <a
+                  href={item.whatsapp_link}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-11 items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
+                  onClick={() => { void markLembreteEnviado(item.id); }}
+                >
+                  <Send className="h-4 w-4" /> Enviar no WhatsApp
+                </a>
+              ) : (
+                <span className="text-sm text-muted-foreground">Sem WhatsApp válido</span>
+              )}
+            </div>
+          ))}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2"><RotateCcw className="h-5 w-5" /> Hora de voltar</CardTitle>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Clientes sem visita há {retornoDias} dias ou mais — chama de volta no WhatsApp.
+          </p>
+        </CardHeader>
+        <CardContent className="space-y-2">
+          {retorno.length === 0 && (
+            <p className="text-sm text-muted-foreground">Ninguém para chamar de volta agora.</p>
+          )}
+          {retorno.map((r) => (
+            <div key={r.client_id} className="flex flex-wrap items-center gap-2 rounded-md border p-3">
+              <div className="min-w-0 flex-1">
+                <p className="font-medium">{r.client_name}</p>
+                <p className="text-sm text-muted-foreground">
+                  Última visita {formatISODateBR(r.ultima_visita)} · {r.dias_sem_visita} dias sem aparecer
+                </p>
+                <p className="mt-1 text-sm text-muted-foreground">“{r.mensagem}”</p>
+              </div>
+              {r.whatsapp_link ? (
+                <a
+                  href={r.whatsapp_link}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-11 items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
+                >
+                  <Send className="h-4 w-4" /> Chamar no WhatsApp
+                </a>
+              ) : (
+                <span className="text-sm text-muted-foreground">Sem WhatsApp válido</span>
+              )}
+            </div>
+          ))}
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>

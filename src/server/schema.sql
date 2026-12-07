@@ -6,6 +6,9 @@ CREATE TABLE IF NOT EXISTS clients (
   email TEXT DEFAULT '',
   phone TEXT DEFAULT '',
   notes TEXT DEFAULT '',
+  nao_receber_whatsapp INTEGER NOT NULL DEFAULT 0,
+  assinante_clube INTEGER NOT NULL DEFAULT 0,
+  clube_desde TEXT DEFAULT '',
   created_at TEXT DEFAULT (datetime('now')),
   updated_at TEXT DEFAULT (datetime('now'))
 );
@@ -52,6 +55,10 @@ CREATE TABLE IF NOT EXISTS appointments (
   total_price REAL NOT NULL DEFAULT 0,
   forma_pagamento TEXT DEFAULT '',
   comissao_valor REAL NOT NULL DEFAULT 0,
+  sinal_valor REAL NOT NULL DEFAULT 0,
+  sinal_status TEXT NOT NULL DEFAULT '',
+  sinal_pix TEXT DEFAULT '',
+  clube_cortesia INTEGER NOT NULL DEFAULT 0,
   notes TEXT DEFAULT '',
   is_recurring INTEGER NOT NULL DEFAULT 0,
   recurrence_interval TEXT DEFAULT '',
@@ -152,6 +159,14 @@ CREATE TABLE IF NOT EXISTS configuracoes (
   antecedencia_minima_min INTEGER NOT NULL DEFAULT 60,
   intervalo_min INTEGER NOT NULL DEFAULT 30,
   horarios TEXT NOT NULL DEFAULT '{}',
+  lembrete_janelas TEXT NOT NULL DEFAULT '[1440,120]',
+  retorno_dias INTEGER NOT NULL DEFAULT 30,
+  sinal_tipo TEXT NOT NULL DEFAULT 'nenhum',
+  sinal_valor REAL NOT NULL DEFAULT 0,
+  clube_nome TEXT NOT NULL DEFAULT '',
+  clube_preco REAL NOT NULL DEFAULT 0,
+  clube_cortes_mes INTEGER NOT NULL DEFAULT 0,
+  clube_ativo INTEGER NOT NULL DEFAULT 0,
   updated_at TEXT DEFAULT (datetime('now'))
 );
 
@@ -165,6 +180,81 @@ CREATE TABLE IF NOT EXISTS folgas_profissional (
   dia_semana INTEGER NOT NULL,
   created_at TEXT DEFAULT (datetime('now'))
 );
+
+-- Fila de WhatsApp MANUAL (fase 3) — o app NUNCA envia sozinho. Cada
+-- linha é um toque do dono: "Confirmar no WhatsApp" / "Enviar no WhatsApp",
+-- que abre o wa.me no celular dele com a mensagem pronta. `tipo` =
+-- confirmacao (o agendamento acabou de ser criado) ou lembrete (uma janela
+-- antes do horário, ex. 1 dia / 2h). A unicidade (tenant, agendamento, tipo,
+-- janela) é a idempotência da fila: gerar 2x não duplica. `status` =
+-- pendente | enviado | cancelado | ignorado_optout.
+CREATE TABLE IF NOT EXISTS lembretes_fila (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tenant_id TEXT NOT NULL DEFAULT 'default',
+  appointment_id INTEGER NOT NULL REFERENCES appointments(id) ON DELETE CASCADE,
+  tipo TEXT NOT NULL DEFAULT 'lembrete',
+  janela_min INTEGER,
+  mensagem TEXT NOT NULL DEFAULT '',
+  enviar_apos TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'pendente',
+  enviado_em TEXT DEFAULT '',
+  created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_lembretes_fila_unico
+  ON lembretes_fila(tenant_id, appointment_id, tipo, janela_min);
+
+-- Venda de produtos no atendimento (fase 3): uma linha por produto vendido,
+-- com o preço travado na venda. A baixa de estoque acontece na venda — nunca
+-- abaixo de zero (o servidor recusa quando não há estoque).
+CREATE TABLE IF NOT EXISTS vendas_produtos (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tenant_id TEXT NOT NULL DEFAULT 'default',
+  appointment_id INTEGER NOT NULL REFERENCES appointments(id) ON DELETE CASCADE,
+  product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+  quantidade INTEGER NOT NULL DEFAULT 1,
+  preco_unitario REAL NOT NULL DEFAULT 0,
+  forma_pagamento TEXT NOT NULL DEFAULT '',
+  created_at TEXT DEFAULT (datetime('now'))
+);
+
+-- Pagamento do clube registrado à mão (fase 3): sem cobrança recorrente
+-- automática. `mes` é AAAA-MM, o mês que o pagamento cobre.
+CREATE TABLE IF NOT EXISTS clube_pagamentos (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tenant_id TEXT NOT NULL DEFAULT 'default',
+  client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  mes TEXT NOT NULL DEFAULT '',
+  valor REAL NOT NULL DEFAULT 0,
+  forma_pagamento TEXT NOT NULL DEFAULT '',
+  created_at TEXT DEFAULT (datetime('now'))
+);
+
+-- Registro de barbearias cadastradas (fase 3): um tenant por linha, criado
+-- pelo cadastro público. O isolamento continua sendo o tenant_id em todas
+-- as tabelas; esta tabela só registra quem existe e quando entrou.
+CREATE TABLE IF NOT EXISTS tenants (
+  tenant_id TEXT PRIMARY KEY,
+  nome TEXT NOT NULL DEFAULT '',
+  whatsapp TEXT NOT NULL DEFAULT '',
+  created_at TEXT DEFAULT (datetime('now'))
+);
+
+-- Contas de dono por tenant (fase 3, correção 3): login com Google ou
+-- e-mail/senha. `senha_hash` usa o mesmo formato sal$sha256 do PIN (nunca
+-- em texto claro); `google_sub` é o identificador estável da conta Google.
+-- Uma conta por tenant nesta fase (o dono). O login por PIN da fase 2
+-- continua existindo para o tenant piloto (owner_auth).
+CREATE TABLE IF NOT EXISTS tenant_contas (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tenant_id TEXT NOT NULL,
+  email TEXT NOT NULL UNIQUE,
+  nome TEXT NOT NULL DEFAULT '',
+  senha_hash TEXT NOT NULL DEFAULT '',
+  google_sub TEXT DEFAULT '',
+  created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_tenant_contas_tenant ON tenant_contas(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_tenant_contas_google ON tenant_contas(google_sub);
 
 -- Auto-incrementing identifier counter
 CREATE TABLE IF NOT EXISTS _meta (
@@ -199,5 +289,9 @@ CREATE INDEX IF NOT EXISTS idx_mensagens_tenant ON mensagens_agendadas(tenant_id
 CREATE INDEX IF NOT EXISTS idx_mensagem_envios_tenant ON mensagem_envios(tenant_id);
 CREATE INDEX IF NOT EXISTS idx_mensagem_envios_mensagem ON mensagem_envios(mensagem_id);
 CREATE INDEX IF NOT EXISTS idx_configuracoes_tenant ON configuracoes(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_lembretes_fila_tenant ON lembretes_fila(tenant_id, status);
+CREATE INDEX IF NOT EXISTS idx_lembretes_fila_apt ON lembretes_fila(appointment_id);
+CREATE INDEX IF NOT EXISTS idx_vendas_tenant ON vendas_produtos(tenant_id, appointment_id);
+CREATE INDEX IF NOT EXISTS idx_clube_pagamentos_tenant ON clube_pagamentos(tenant_id, client_id);
 CREATE INDEX IF NOT EXISTS idx_folgas_tenant_staff ON folgas_profissional(tenant_id, staff_id);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_folgas_unica ON folgas_profissional(tenant_id, staff_id, dia_semana);

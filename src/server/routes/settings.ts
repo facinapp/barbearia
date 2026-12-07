@@ -16,6 +16,7 @@ import { tenantId } from "../lib/tenancy.js";
 import { requireOwner } from "../lib/auth.js";
 import {
   getSettings, saveSettings, parseHorarios, defaultHorarios,
+  parseLembreteJanelas, parseSinalTipo,
   type Settings,
 } from "../lib/settings.js";
 import { digitsOnly } from "../../shared/format.ts";
@@ -41,6 +42,14 @@ const SettingsSchema = z.object({
   antecedencia_minima_min: z.number().int(),
   intervalo_min: z.number().int(),
   horarios: HorariosSchema,
+  lembrete_janelas: z.array(z.number().int()),
+  retorno_dias: z.number().int(),
+  sinal_tipo: z.enum(["nenhum", "fixo", "percentual"]),
+  sinal_valor: z.number(),
+  clube_nome: z.string(),
+  clube_preco: z.number(),
+  clube_cortes_mes: z.number().int(),
+  clube_ativo: z.boolean(),
 }).openapi("Settings");
 
 const FolgaSchema = z.object({
@@ -77,6 +86,14 @@ export function registerSettingsRoutes(app: any): void {
         antecedencia_minima_min: z.number().int().min(0).max(60 * 24 * 7).optional(),
         intervalo_min: z.number().int().min(5).max(240).optional(),
         horarios: z.record(z.string(), DiaHorarioSchema).optional(),
+        lembrete_janelas: z.array(z.number().int()).optional(),
+        retorno_dias: z.number().int().min(7).max(180).optional(),
+        sinal_tipo: z.enum(["nenhum", "fixo", "percentual"]).optional(),
+        sinal_valor: z.number().min(0).max(100000).optional(),
+        clube_nome: z.string().max(80).optional(),
+        clube_preco: z.number().min(0).max(100000).optional(),
+        clube_cortes_mes: z.number().int().min(0).max(31).optional(),
+        clube_ativo: z.boolean().optional(),
       }) } } },
     },
     responses: {
@@ -95,6 +112,15 @@ export function registerSettingsRoutes(app: any): void {
     if (body.horarios !== undefined && !horarios) {
       return c.json({ error: "Horários inválidos — cada dia precisa de aberto, início e fim (HH:MM), com início antes do fim." }, 400);
     }
+    const janelas = body.lembrete_janelas !== undefined
+      ? parseLembreteJanelas(body.lembrete_janelas) : current.lembrete_janelas;
+    if (body.lembrete_janelas !== undefined && !janelas) {
+      return c.json({ error: "Janelas de lembrete inválidas — use de 1 a 3 janelas, de 15 minutos a 7 dias antes." }, 400);
+    }
+    const sinalTipo = body.sinal_tipo !== undefined ? parseSinalTipo(body.sinal_tipo) : current.sinal_tipo;
+    if (body.sinal_tipo !== undefined && !sinalTipo) {
+      return c.json({ error: "Tipo de sinal inválido." }, 400);
+    }
     const next: Settings = {
       nome: (body.nome ?? current.nome).trim(),
       whatsapp: digitsOnly(body.whatsapp ?? current.whatsapp),
@@ -102,6 +128,14 @@ export function registerSettingsRoutes(app: any): void {
       antecedencia_minima_min: body.antecedencia_minima_min ?? current.antecedencia_minima_min,
       intervalo_min: body.intervalo_min ?? current.intervalo_min,
       horarios: horarios ?? defaultHorarios(),
+      lembrete_janelas: janelas ?? current.lembrete_janelas,
+      retorno_dias: body.retorno_dias ?? current.retorno_dias,
+      sinal_tipo: sinalTipo ?? current.sinal_tipo,
+      sinal_valor: body.sinal_valor ?? current.sinal_valor,
+      clube_nome: (body.clube_nome ?? current.clube_nome).trim(),
+      clube_preco: body.clube_preco ?? current.clube_preco,
+      clube_cortes_mes: body.clube_cortes_mes ?? current.clube_cortes_mes,
+      clube_ativo: body.clube_ativo ?? current.clube_ativo,
     };
     await saveSettings(tenant, next);
     return c.json({ settings: await getSettings(tenant) }, 200);
@@ -191,6 +225,9 @@ export function registerSettingsRoutes(app: any): void {
           nome: z.string(), whatsapp: z.string(), endereco: z.string(),
           antecedencia_minima_min: z.number().int(), intervalo_min: z.number().int(),
           horarios: HorariosSchema,
+          sinal_tipo: z.string(), sinal_valor: z.number(),
+          clube_ativo: z.boolean(), clube_nome: z.string(),
+          clube_preco: z.number(), clube_cortes_mes: z.number().int(),
         }),
       }) } } },
     },
@@ -206,6 +243,9 @@ export function registerSettingsRoutes(app: any): void {
         antecedencia_minima_min: settings.antecedencia_minima_min,
         intervalo_min: settings.intervalo_min,
         horarios: settings.horarios,
+        sinal_tipo: settings.sinal_tipo, sinal_valor: settings.sinal_valor,
+        clube_ativo: settings.clube_ativo, clube_nome: settings.clube_nome,
+        clube_preco: settings.clube_preco, clube_cortes_mes: settings.clube_cortes_mes,
       },
     }, 200);
   });

@@ -15,12 +15,17 @@ Base: fork de [clawnify/OpenSalon](https://github.com/clawnify/OpenSalon) (MIT, 
 - **Configurações (`/settings`)** — nome da barbearia, WhatsApp da loja, endereço, horários por dia da semana (domingo fechado por padrão, editável), intervalo entre atendimentos, antecedência mínima e folgas por barbeiro. `/agendar` lê essas configurações (horários reais, dias fechados, dados da loja).
 - **Forma de pagamento + comissão** — concluir um agendamento exige forma de pagamento (Pix, dinheiro, cartão). Cada profissional tem % de comissão configurável; na conclusão o servidor trava a comissão (total × %).
 - **Pix** — BR Code gerado no servidor, valor sempre do cadastro do serviço. Sem `FACIN_PIX_CHAVE`, o Pix não aparece.
+- **WhatsApp manual (sem API, regra permanente)** — ao agendar, o servidor gera a fila de confirmação + lembretes (janelas configuráveis nas Configurações, padrão 1 dia e 2h antes). Nada é enviado sozinho: o dono toca "Confirmar no WhatsApp" / "Enviar no WhatsApp" e o wa.me abre no celular dele com a mensagem pronta. Painel: card "Confirmar hoje" no dashboard e seções na tela Mensagens; opt-out do cliente é respeitado; 1 lembrete por agendamento por janela.
+- **Retenção** — **sinal via Pix** (fixo ou % do total, configurável; confirmado à mão pelo dono; sem chave Pix o sinal não pode ser exigido e o agendamento segue normal), **lembrete de retorno** (clientes sem visita há X dias, padrão 30, com mensagem pronta via wa.me), **venda de produtos** ao concluir (baixa de estoque, soma no Caixa do dia; estoque nunca fica negativo) e **clube de assinaturas mínimo** (plano mensal configurável, assinante não paga os cortes inclusos, pagamento registrado à mão — sem cobrança recorrente automática).
+- **Landing + login do subdomínio (`/`)** — o que é, para quem, como funciona, slogan e "Teste grátis" (sem preço inventado). Login com **Google** (Cloudflare Access com Google como IdP, plano A — ver abaixo; Google Identity Services, plano B) ou **e-mail e senha** (senha só como hash). O login por PIN da fase 2 continua para o tenant piloto.
+- **Página pública por barbearia (`/p/<slug>`)** — nome, endereço, WhatsApp, horários, serviços com preços e botão para agendar naquele tenant. **Cadastro de barbearias** — o dono cria a conta (nome, WhatsApp, e-mail/senha ou Google) e ganha um tenant próprio isolado, com seed próprio; slug único, editável. O painel vive em `/painel`.
+- **Login com Google via Cloudflare Access (plano A)** — o Worker valida o JWT do Access (`CF-Access-JWT-Assertion`, RS256 contra o JWKS do time) e mapeia o e-mail para a conta do tenant (criando o tenant na primeira entrada). **Status 06/12/2026: o Access NÃO está habilitado na conta usefacin** (API devolve 403 `access.api.error.not_enabled`) e o token Jewel-facin não tem permissão de Zero Trust. Para ligar, o Tales precisa, no dashboard da Cloudflare (conta usefacin): habilitar o Access (Zero Trust), criar a aplicação protegendo o hostname do painel, adicionar o Google como IdP e configurar no Worker `CF_ACCESS_TEAM_DOMAIN` e `CF_ACCESS_AUD`. Sem essas vars o Worker entende que o Access está desligado e segue com PIN/e-mail/senha (+ GIS quando `GOOGLE_CLIENT_ID` existir). Autorização do Tales (06/12 20:58): a Jewel pode ir configurando o Access no navegador via extensão.
 
 ## O que falta
 
 - Nome da barbearia, número do WhatsApp e chave Pix de verdade (variáveis de ambiente — ver abaixo).
-- WhatsApp automático (hoje é link `wa.me`, sem API paga).
-- Fase 3: confirmação/lembrete automático, retenção (clube, sinal, venda de produtos) e página comercial.
+- Ligar o login com Google: Cloudflare Access (dashboard, ver acima) ou OAuth Client ID no Google Cloud (`GOOGLE_CLIENT_ID`).
+- O subdomínio (barbearia.facin.app) só liga depois do move do facin.app em 16/12/2026 — até lá, tudo no staging workers.dev.
 
 ## Como rodar local
 
@@ -42,6 +47,9 @@ pnpm build    # build de produção da UI
 | `FACIN_PIX_NOME` / `FACIN_PIX_CIDADE` | Nome/cidade no BR Code |
 | `FACIN_OWNER_PIN` | PIN do dono |
 | `FACIN_JWT_SECRET` | Segredo do JWT do dono (um por produto, nunca compartilhar) |
+| `GOOGLE_CLIENT_ID` | OAuth Client ID (Web) do Google Cloud p/ o login com Google via GIS (plano B); sem ele, o botão do Google fica desabilitado e o e-mail/senha funciona sozinho |
+| `CF_ACCESS_TEAM_DOMAIN` | Domínio do time Zero Trust (ex. `facin.cloudflareaccess.com`) — sem ele, o Access é tratado como desligado |
+| `CF_ACCESS_AUD` | Application Audience Tag da aplicação Access do painel |
 
 ## Arquitetura (resumo)
 
@@ -53,15 +61,23 @@ src/server/
   routes/owner.ts     # /api/caixa-do-dia, /api/owner/login|setup|status|me
   routes/settings.ts  # /api/settings, /api/settings/folgas, /api/public/loja
   routes/tenancy.ts   # middleware que resolve o tenant do pedido
-  lib/tenancy.ts      # resolução do tenant (contexto > env > header > default)
-  lib/auth.ts         # guarda do dono + credencial (env ou D1)
+  routes/auth.ts      # /api/auth/* — cadastro/login e-mail/senha, Google (GIS), Access; /api/tenants/slug
+  routes/lembretes.ts # /api/lembretes — fila manual de WhatsApp (confirmar hoje / lembretes)
+  routes/retencao.ts  # /api/retencao/retorno, sinal-confirmado, vendas, clube
+  lib/tenancy.ts      # resolução do tenant (contexto > ?tenant= > header > env > default)
+  lib/auth.ts         # guarda do dono + credencial (env ou D1) + JWT do Access
+  lib/access.ts       # validação do JWT RS256 do Cloudflare Access (JWKS, iss/aud/exp)
+  lib/lembretes.ts    # fila de confirmação/lembrete (idempotente, opt-out, janelas)
+  lib/retencao.ts     # sinal, clube (uso no mês) e retorno
   lib/owner-crypto.ts # JWT HMAC-SHA256 + hash do PIN (puro, sem banco)
-  lib/settings.ts     # configurações da loja + expediente + folgas
+  lib/settings.ts     # configurações da loja + expediente + folgas + fase 3 (janelas, sinal, clube)
   lib/pix.ts          # BR Code copia-e-cola + CRC16
   lib/whatsapp.ts     # links wa.me (lembrete / confirmação)
   lib/identifiers.ts  # APT-123, contador por tenant
 src/client/
   public/agendar.tsx  # superfície pública, mobile-first
+  public/landing.tsx  # landing + login do subdomínio (Access / Google / e-mail+senha)
+  public/vitrine.tsx  # página pública por slug (/p/<slug>)
   components/         # painel do dono (pt-BR, sem inventário na navegação)
 ```
 

@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 import type { View } from "../types";
 
 const navItems: { view: View; path: string; label: string; icon: typeof LayoutDashboard }[] = [
-  { view: "dashboard", path: "/", label: "Painel", icon: LayoutDashboard },
+  { view: "dashboard", path: "/painel", label: "Painel", icon: LayoutDashboard },
   { view: "calendar", path: "/calendar", label: "Agenda", icon: CalendarDays },
   { view: "appointments", path: "/appointments", label: "Agendamentos", icon: Clock },
   { view: "clients", path: "/clients", label: "Clientes", icon: Users },

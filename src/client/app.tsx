@@ -17,6 +17,7 @@ import { SettingsView } from "./components/settings-view";
 import { LoginView } from "./components/login-view";
 import { ErrorBanner } from "./components/error-banner";
 import { ownerStatus, ownerMe, getOwnerToken, type OwnerStatus } from "./lib/auth";
+import { api, setOwnerToken, setTenantSlug } from "./api";
 
 /**
  * Guarda de rota do painel: sem PIN configurado, a primeira tela é
@@ -89,11 +90,29 @@ export function App() {
 
   useEffect(() => {
     (async () => {
+      // Cloudflare Access (plano A do Google): se o navegador passou pelo
+      // Access, o Worker troca o JWT do Access pelo token do app. Sem
+      // Access configurado, a rota devolve 503 e nada muda.
+      try {
+        const exchanged = await api<{ token?: string; tenant?: string }>("POST", "/api/auth/access/token", {});
+        if (exchanged.token && exchanged.tenant) {
+          setOwnerToken(exchanged.token);
+          setTenantSlug(exchanged.tenant);
+          setAuth("ok");
+          return;
+        }
+      } catch { /* sem Access — segue para o PIN / login por conta */ }
       try {
         const st = await ownerStatus();
         setStatus(st);
         if (!st.configurado) {
           setAuth("setup");
+          return;
+        }
+        // Conta de e-mail/Google/Access: não tem PIN — o login é na
+        // landing (porta de entrada), não na tela de PIN.
+        if (st.pin === false) {
+          window.location.href = "/";
           return;
         }
         if (getOwnerToken() && (await ownerMe())) {
@@ -109,7 +128,7 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (auth === "ok" && view === "login") navigate("/");
+    if (auth === "ok" && view === "login") navigate("/painel");
   }, [auth, view]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (auth === "checking") {
@@ -121,7 +140,7 @@ export function App() {
   }
 
   if (auth !== "ok") {
-    return <LoginView status={status} onSuccess={() => { setAuth("ok"); navigate("/"); }} />;
+    return <LoginView status={status} onSuccess={() => { setAuth("ok"); navigate("/painel"); }} />;
   }
 
   return <Painel />;

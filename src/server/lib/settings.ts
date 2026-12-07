@@ -18,6 +18,8 @@ export interface DiaHorario {
 
 export type Horarios = Record<string, DiaHorario>;
 
+export type SinalTipo = "nenhum" | "fixo" | "percentual";
+
 export interface Settings {
   nome: string;
   whatsapp: string;
@@ -25,6 +27,18 @@ export interface Settings {
   antecedencia_minima_min: number;
   intervalo_min: number;
   horarios: Horarios;
+  /** Janelas de lembrete em minutos antes do horário (padrão: 1 dia e 2h). */
+  lembrete_janelas: number[];
+  /** Dias sem visita para entrar na lista "Hora de voltar" (padrão 30). */
+  retorno_dias: number;
+  /** Sinal via Pix: nenhum | fixo (R$) | percentual do total. */
+  sinal_tipo: SinalTipo;
+  sinal_valor: number;
+  /** Clube de assinaturas (mínimo): nome, preço mensal e cortes inclusos. */
+  clube_nome: string;
+  clube_preco: number;
+  clube_cortes_mes: number;
+  clube_ativo: boolean;
 }
 
 export const DIAS_SEMANA = [
@@ -48,7 +62,28 @@ export function defaultSettings(): Settings {
     antecedencia_minima_min: 60,
     intervalo_min: 30,
     horarios: defaultHorarios(),
+    lembrete_janelas: [1440, 120],
+    retorno_dias: 30,
+    sinal_tipo: "nenhum",
+    sinal_valor: 0,
+    clube_nome: "",
+    clube_preco: 0,
+    clube_cortes_mes: 0,
+    clube_ativo: false,
   };
+}
+
+/** Janelas válidas: 15 min a 7 dias, no máximo 3, sem repetir, em ordem. */
+export function parseLembreteJanelas(value: unknown): number[] | null {
+  if (!Array.isArray(value)) return null;
+  if (value.length === 0 || value.length > 3) return null;
+  const nums = value.map((v) => Number(v));
+  if (nums.some((n) => !Number.isInteger(n) || n < 15 || n > 60 * 24 * 7)) return null;
+  return [...new Set(nums)].sort((a, b) => b - a);
+}
+
+export function parseSinalTipo(value: unknown): SinalTipo | null {
+  return value === "nenhum" || value === "fixo" || value === "percentual" ? value : null;
 }
 
 /** Valida um objeto de horários vindo do cliente. Devolve null quando inválido. */
@@ -73,9 +108,14 @@ export async function getSettings(tenant: string): Promise<Settings> {
   const row = await get<{
     nome: string; whatsapp: string; endereco: string;
     antecedencia_minima_min: number; intervalo_min: number; horarios: string;
-  }>("SELECT nome, whatsapp, endereco, antecedencia_minima_min, intervalo_min, horarios FROM configuracoes WHERE tenant_id = ?", [tenant]);
+    lembrete_janelas: string; retorno_dias: number; sinal_tipo: string;
+    sinal_valor: number; clube_nome: string; clube_preco: number;
+    clube_cortes_mes: number; clube_ativo: number;
+  }>("SELECT nome, whatsapp, endereco, antecedencia_minima_min, intervalo_min, horarios, lembrete_janelas, retorno_dias, sinal_tipo, sinal_valor, clube_nome, clube_preco, clube_cortes_mes, clube_ativo FROM configuracoes WHERE tenant_id = ?", [tenant])
+    .catch(() => null);
   if (!row) return defaultSettings();
   const parsed = parseHorarios(safeJson(row.horarios));
+  const janelas = parseLembreteJanelas(safeJson(row.lembrete_janelas));
   const base = defaultSettings();
   return {
     nome: row.nome ?? "",
@@ -84,6 +124,14 @@ export async function getSettings(tenant: string): Promise<Settings> {
     antecedencia_minima_min: Number.isFinite(row.antecedencia_minima_min) ? row.antecedencia_minima_min : base.antecedencia_minima_min,
     intervalo_min: Number.isFinite(row.intervalo_min) ? row.intervalo_min : base.intervalo_min,
     horarios: parsed ?? base.horarios,
+    lembrete_janelas: janelas ?? base.lembrete_janelas,
+    retorno_dias: Number.isFinite(row.retorno_dias) && row.retorno_dias > 0 ? row.retorno_dias : base.retorno_dias,
+    sinal_tipo: parseSinalTipo(row.sinal_tipo) ?? base.sinal_tipo,
+    sinal_valor: Number.isFinite(row.sinal_valor) && row.sinal_valor >= 0 ? row.sinal_valor : 0,
+    clube_nome: row.clube_nome ?? "",
+    clube_preco: Number.isFinite(row.clube_preco) && row.clube_preco >= 0 ? row.clube_preco : 0,
+    clube_cortes_mes: Number.isFinite(row.clube_cortes_mes) && row.clube_cortes_mes >= 0 ? row.clube_cortes_mes : 0,
+    clube_ativo: Number(row.clube_ativo) === 1,
   };
 }
 
@@ -97,15 +145,22 @@ function safeJson(text: string): unknown {
 
 export async function saveSettings(tenant: string, settings: Settings): Promise<void> {
   await run(
-    `INSERT INTO configuracoes (tenant_id, nome, whatsapp, endereco, antecedencia_minima_min, intervalo_min, horarios, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
+    `INSERT INTO configuracoes (tenant_id, nome, whatsapp, endereco, antecedencia_minima_min, intervalo_min, horarios, lembrete_janelas, retorno_dias, sinal_tipo, sinal_valor, clube_nome, clube_preco, clube_cortes_mes, clube_ativo, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
      ON CONFLICT(tenant_id) DO UPDATE SET
        nome = excluded.nome, whatsapp = excluded.whatsapp, endereco = excluded.endereco,
        antecedencia_minima_min = excluded.antecedencia_minima_min,
        intervalo_min = excluded.intervalo_min, horarios = excluded.horarios,
+       lembrete_janelas = excluded.lembrete_janelas, retorno_dias = excluded.retorno_dias,
+       sinal_tipo = excluded.sinal_tipo, sinal_valor = excluded.sinal_valor,
+       clube_nome = excluded.clube_nome, clube_preco = excluded.clube_preco,
+       clube_cortes_mes = excluded.clube_cortes_mes, clube_ativo = excluded.clube_ativo,
        updated_at = datetime('now')`,
     [tenant, settings.nome, settings.whatsapp, settings.endereco,
-     settings.antecedencia_minima_min, settings.intervalo_min, JSON.stringify(settings.horarios)],
+     settings.antecedencia_minima_min, settings.intervalo_min, JSON.stringify(settings.horarios),
+     JSON.stringify(settings.lembrete_janelas), settings.retorno_dias, settings.sinal_tipo,
+     settings.sinal_valor, settings.clube_nome, settings.clube_preco,
+     settings.clube_cortes_mes, settings.clube_ativo ? 1 : 0],
   );
 }
 
