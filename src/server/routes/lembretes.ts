@@ -69,7 +69,7 @@ export function registerLembretesRoutes(app: any): void {
     const comVencido = fila.map((f) => ({ ...f, vencido: f.status === "pendente" && janelaVencida(f.enviar_apos, agora) }));
     return c.json({
       whatsapp_manual: true,
-      aviso: "O Facin não envia sozinho: toque em Enviar no WhatsApp e o WhatsApp abre no seu celular, com a mensagem pronta.",
+      aviso: "O facin.app não envia sozinho: toque em Enviar no WhatsApp e o WhatsApp abre no seu celular, com a mensagem pronta.",
       confirmar_hoje: comVencido.filter((f) => f.tipo === "confirmacao" && f.status === "pendente" && f.scheduled_date === hoje),
       confirmacoes: comVencido.filter((f) => f.tipo === "confirmacao" && f.status === "pendente"),
       lembretes: comVencido.filter((f) => f.tipo === "lembrete" && f.status === "pendente"),

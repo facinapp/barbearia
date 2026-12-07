@@ -1,4 +1,4 @@
-// Política de Privacidade pública do Facin Barbearia — GET /privacidade.
+// Política de Privacidade pública do facin.app — GET /privacidade.
 //
 // 100% pública por construção:
 // - vive fora de /api/*, e o guarda do dono em index.ts só cobre /api/*;
@@ -13,7 +13,7 @@ export const PRIVACIDADE_HTML = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Política de Privacidade — Facin Barbearia</title>
+<title>Política de Privacidade — facin.app</title>
 <style>
   * { box-sizing: border-box; }
   body {
@@ -31,7 +31,6 @@ export const PRIVACIDADE_HTML = `<!doctype html>
     color: #15803d;
     margin: 0;
   }
-  .marca span { color: #1c1917; font-weight: 600; font-size: 1rem; }
   h1 { font-size: 1.75rem; line-height: 1.25; letter-spacing: -0.02em; margin: 1.5rem 0 0.5rem; }
   h2 { font-size: 1.125rem; margin: 2rem 0 0.5rem; color: #15803d; }
   p, li { margin: 0.5rem 0; }
@@ -43,9 +42,9 @@ export const PRIVACIDADE_HTML = `<!doctype html>
 </head>
 <body>
 <main>
-  <p class="marca">facin <span>Barbearia</span></p>
+  <p class="marca">facin.app</p>
   <h1>Política de Privacidade</h1>
-  <p>O Facin Barbearia é o aplicativo de agendamento e gestão para barbearias do Facin. Esta política explica quais dados coletamos, para que usamos e como pedir a exclusão deles.</p>
+  <p>O facin.app é a plataforma de agendamento e gestão para barbearias. Esta política explica quais dados coletamos, para que usamos e como pedir a exclusão deles.</p>
 
   <h2>Dados que coletamos</h2>
   <ul>
@@ -67,7 +66,7 @@ export const PRIVACIDADE_HTML = `<!doctype html>
 
   <a class="voltar" href="/">← Voltar para o início</a>
   <footer>
-    <p>Responsável: Facin.<br>Última atualização: 06/12/2026.</p>
+    <p>Responsável: facin.app.<br>Última atualização: 06/12/2026.</p>
   </footer>
 </main>
 </body>

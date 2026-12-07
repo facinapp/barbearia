@@ -44,7 +44,7 @@ test("privacidade: GET /privacidade devolve 200 com HTML da política", async (t
   assert.equal(res.status, 200, res.text.slice(0, 200));
   assert.match(res.contentType, /text\/html/);
   assert.match(res.text, /Política de Privacidade/);
-  assert.match(res.text, /Facin Barbearia/);
+  assert.match(res.text, /facin\.app/);
   assert.match(res.text, /usefacin@gmail\.com/);
   assert.match(res.text, /Não vendemos/);
   assert.match(res.text, /Cloudflare/);

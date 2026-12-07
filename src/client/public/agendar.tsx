@@ -124,7 +124,7 @@ export function Agendar() {
   const totalDuration = chosenServices.reduce((sum, s) => sum + s.duration, 0);
   const totalPrice = chosenServices.reduce((sum, s) => sum + s.price, 0);
   const professional = useMemo(() => staff.find((s) => s.id === staffId) ?? null, [staff, staffId]);
-  const shopName = loja?.nome || "Facin Barbearia";
+  const shopName = loja?.nome || "Barbearia";
 
   useEffect(() => {
     (async () => {

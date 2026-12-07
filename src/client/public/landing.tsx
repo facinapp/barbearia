@@ -159,7 +159,7 @@ export function Landing() {
     <div className="min-h-dvh bg-[#faf7f1] text-stone-900">
       <div className="mx-auto max-w-2xl px-4 pb-16 pt-10">
         <header className="text-center">
-          <p className="text-xs font-semibold uppercase tracking-[0.25em] text-emerald-700">Facin · Barbearia</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.25em] text-emerald-700">facin.app</p>
           <h1 className="mt-3 text-4xl font-extrabold leading-tight tracking-tight">
             {SLOGAN}
           </h1>
@@ -320,7 +320,7 @@ export function Landing() {
         </section>
 
         <footer className="mt-8 text-center text-xs text-stone-500">
-          Facin Barbearia — feito para barbearias. Sem aplicativo para o cliente, sem complicação para o dono.
+          facin.app — feito para barbearias. Sem aplicativo para o cliente, sem complicação para o dono.
         </footer>
       </div>
     </div>

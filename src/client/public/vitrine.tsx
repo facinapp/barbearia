@@ -103,7 +103,7 @@ export function Vitrine() {
     <div className="min-h-dvh bg-[#faf7f1] text-stone-900">
       <div className="mx-auto max-w-md px-4 pb-16 pt-8">
         <header className="mb-6 text-center">
-          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-700">Facin Barbearia</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-700">facin.app</p>
           <h1 className="mt-1 text-3xl font-extrabold tracking-tight">{loja.nome}</h1>
           {loja.endereco && <p className="mt-1 text-sm text-stone-500">{loja.endereco}</p>}
           {loja.whatsapp && (

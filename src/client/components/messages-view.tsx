@@ -128,7 +128,7 @@ export function MessagesView() {
           <MessageCircle className="h-6 w-6" /> Mensagens
         </h1>
         <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-          Chama seus clientes de volta no WhatsApp. O Facin não envia sozinho: você toca em Enviar no WhatsApp e o
+          Chama seus clientes de volta no WhatsApp. O facin.app não envia sozinho: você toca em Enviar no WhatsApp e o
           WhatsApp abre no seu celular, com a mensagem pronta — é só enviar. O envio sai do número da barbearia, sem custo.
         </p>
       </div>

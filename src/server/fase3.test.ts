@@ -159,7 +159,7 @@ test("sinal: fixo sem chave Pix não quebra o agendamento (isento); com chave, g
 
 test("clube: assinante com cortesia não paga; depois dos cortes inclusos, cobra normal", async (t) => {
   const { call } = await setup(t);
-  await call("PUT", "/api/settings", { clube_ativo: true, clube_nome: "Clube Facin", clube_preco: 99, clube_cortes_mes: 2 });
+  await call("PUT", "/api/settings", { clube_ativo: true, clube_nome: "Clube do Corte", clube_preco: 99, clube_cortes_mes: 2 });
   await call("PUT", "/api/clients/1", { assinante_clube: 1 });
   // Cliente 1 é o João Silva, telefone (11) 99999-0001 no seed.
   const b1 = await call("POST", "/api/public/agendamentos", BOOK({ telefone: "(11) 99999-0001", nome: "João Silva" }));

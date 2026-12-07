@@ -221,7 +221,7 @@ export function AppointmentDetail() {
             </CardHeader>
             <CardContent className="space-y-3">
               <p className="text-sm text-muted-foreground">
-                O Facin não envia sozinho — toque e o WhatsApp abre no seu celular, com a mensagem pronta.
+                O facin.app não envia sozinho — toque e o WhatsApp abre no seu celular, com a mensagem pronta.
               </p>
               <p className="rounded-md border bg-muted/30 p-2.5 text-sm">“{confirmacaoTexto}”</p>
               {confirmacaoLink ? (

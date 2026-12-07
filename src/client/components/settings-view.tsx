@@ -203,7 +203,7 @@ export function SettingsView() {
         </CardHeader>
         <CardContent className="space-y-3">
           <p className="text-sm text-muted-foreground">
-            O Facin não envia sozinho: a confirmação e os lembretes entram numa fila e você envia com 1 toque,
+            O facin.app não envia sozinho: a confirmação e os lembretes entram numa fila e você envia com 1 toque,
             abrindo o WhatsApp no seu celular, com a mensagem pronta. Sem custo e sem automação.
           </p>
           <div className="flex flex-wrap gap-2">
@@ -305,7 +305,7 @@ export function SettingsView() {
             <div className="grid gap-4 sm:grid-cols-3">
               <div className="space-y-1.5">
                 <Label htmlFor="cfg-clube-nome">Nome do clube</Label>
-                <Input id="cfg-clube-nome" value={form.clube_nome} onChange={(e) => { setForm({ ...form, clube_nome: (e.target as HTMLInputElement).value }); setSaved(false); }} placeholder="Ex.: Clube Facin" />
+                <Input id="cfg-clube-nome" value={form.clube_nome} onChange={(e) => { setForm({ ...form, clube_nome: (e.target as HTMLInputElement).value }); setSaved(false); }} placeholder="Ex.: Clube do Corte" />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="cfg-clube-preco">Preço mensal (R$)</Label>

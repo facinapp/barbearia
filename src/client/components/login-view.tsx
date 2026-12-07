@@ -53,7 +53,7 @@ export function LoginView({ status, onSuccess }: { status: OwnerStatus; onSucces
           <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-700 text-white">
             <Scissors className="h-6 w-6" />
           </div>
-          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-700">Facin Barbearia</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-700">facin.app</p>
           <h1 className="mt-1 text-2xl font-extrabold tracking-tight">
             {isSetup ? "Crie o PIN de acesso" : "Área do dono"}
           </h1>

@@ -16,6 +16,12 @@ database_id = "52fa1fee-e6dd-47dc-b599-e9376163ee92"
 FACIN_TENANT_ID = "default"
 FACIN_SHOP_NAME = "Barbearia Piloto"
 
+# Login com Google via Cloudflare Access (plano A): o Worker valida o JWT
+# do Access com estas duas vars. Ficam NO wrangler.toml de propósito —
+# deploy via wrangler apaga vars que só existem no dashboard.
+CF_ACCESS_TEAM_DOMAIN = "facin.cloudflareaccess.com"
+CF_ACCESS_AUD = "41a705fd0b0b64c38e8fcd64f00726a72a07ce371e8f91c1fff5ff201b5220e5"
+
 # Serve o SPA (dist/) — /agendar cai no index.html via SPA fallback;
 # /api/* e /privacidade vão para o Worker primeiro.
 [assets]

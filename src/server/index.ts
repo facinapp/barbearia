@@ -21,7 +21,7 @@ import { getSettings } from "./lib/settings.js";
 type Env = { Bindings: { DB: D1Database } };
 
 const app = createApp<Env>({
-  title: "Facin Barbearia",
+  title: "facin.app",
   version: "1.0.0",
   description: "Agendamento e gestão para barbearias — facin.app.",
 });

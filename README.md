@@ -1,4 +1,4 @@
-# Facin Barbearia — piloto
+# facin.app — piloto barbearia
 
 Micro SaaS low ticket para barbearias. Um subdomínio = um produto = um Worker + um D1 (`barbearia.facin.app` → Worker `facin-barbearia` + D1 `db-barbearia`). Sem D1 global, sem login global.
 
