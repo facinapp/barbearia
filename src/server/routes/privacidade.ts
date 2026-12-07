@@ -13,7 +13,7 @@ export const PRIVACIDADE_HTML = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Política de Privacidade — facin.app</title>
+<title>Política de Privacidade</title>
 <style>
   * { box-sizing: border-box; }
   body {
@@ -44,7 +44,7 @@ export const PRIVACIDADE_HTML = `<!doctype html>
 <main>
   <p class="marca">facin.app</p>
   <h1>Política de Privacidade</h1>
-  <p>O facin.app é a plataforma de agendamento e gestão para barbearias. Esta política explica quais dados coletamos, para que usamos e como pedir a exclusão deles.</p>
+  <p>barbearia.facin.app é a plataforma de agendamento e gestão para barbearias.</p>
 
   <h2>Dados que coletamos</h2>
   <ul>
@@ -56,7 +56,7 @@ export const PRIVACIDADE_HTML = `<!doctype html>
   <p>Usamos os dados para o agendamento, os lembretes e o acesso à conta da barbearia.</p>
 
   <h2>Compartilhamento</h2>
-  <p>Não vendemos os seus dados nem os compartilhamos com terceiros, exceto o necessário para o aplicativo funcionar: hospedagem na Cloudflare e login via Google.</p>
+  <p>Não vendemos os seus dados nem os compartilhamos com terceiros. Só o necessário para o aplicativo funcionar, a hospedagem na Cloudflare e o login via Google.</p>
 
   <h2>Exclusão dos dados</h2>
   <p>O dono da barbearia pode pedir a exclusão dos dados da barbearia dele pelo contato abaixo.</p>
@@ -66,7 +66,7 @@ export const PRIVACIDADE_HTML = `<!doctype html>
 
   <a class="voltar" href="/">← Voltar para o início</a>
   <footer>
-    <p>Responsável: facin.app.<br>Última atualização: 06/12/2026.</p>
+    <p>A responsável pelos dados é a barbearia.facin.app.<br>Atualizado em 06/12/2026.</p>
   </footer>
 </main>
 </body>
