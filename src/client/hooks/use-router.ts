@@ -34,8 +34,18 @@ export function useRouter() {
   const [route, setRoute] = useState<RouteState>(() => parseRoute(window.location.pathname));
 
   const navigate = useCallback((to: string) => {
-    window.history.pushState(null, "", to);
-    setRoute(parseRoute(to));
+    // Mantém ?tenant= nas navegações do painel (staging multi-tenant).
+    let target = to;
+    try {
+      const current = new URLSearchParams(window.location.search).get("tenant");
+      if (current && !to.includes("?")) {
+        target = `${to}?tenant=${encodeURIComponent(current)}`;
+      } else if (current && to.includes("?") && !new URL(to, window.location.origin).searchParams.has("tenant")) {
+        target = `${to}&tenant=${encodeURIComponent(current)}`;
+      }
+    } catch { /* URL inválida — segue sem mexer */ }
+    window.history.pushState(null, "", target);
+    setRoute(parseRoute(target.split("?")[0]));
   }, []);
 
   useEffect(() => {
