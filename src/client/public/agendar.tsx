@@ -14,6 +14,7 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { api } from "../api";
 import { DateInput } from "../components/date-input";
+import { friendlyMessage } from "../lib/friendly-message";
 import { formatPhoneBR, formatBRL, formatISODateBR, isValidPhoneBR } from "../../shared/format";
 import { todayBusiness, shiftBusinessDate } from "../../shared/business-time";
 import type { Service, Staff, DiaHorario } from "../types";
@@ -137,7 +138,7 @@ export function Agendar() {
         setStaff(stf.staff);
         if (lj) setLoja(lj.loja);
       } catch (err) {
-        setError((err as Error).message);
+        setError(friendlyMessage(err));
       } finally {
         setLoading(false);
       }
@@ -159,7 +160,7 @@ export function Agendar() {
         setSlots(data.slots);
         setSlotsFechado(data.fechado ? (data.motivo ?? "Fechado neste dia.") : null);
       })
-      .catch((err) => setError((err as Error).message))
+      .catch((err) => setError(friendlyMessage(err)))
       .finally(() => setSlotsLoading(false));
   }, [mode, step, serviceIds, staffId, date]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -178,7 +179,7 @@ export function Agendar() {
         setMeuSlots(data.slots);
         setMeuSlotsFechado(data.fechado ? (data.motivo ?? "Fechado neste dia.") : null);
       })
-      .catch((err) => setError((err as Error).message))
+      .catch((err) => setError(friendlyMessage(err)))
       .finally(() => setMeuSlotsLoading(false));
   }, [remarcando, meu, meuData]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -204,7 +205,7 @@ export function Agendar() {
       setResult(data);
       setStep(4);
     } catch (err) {
-      setError((err as Error).message);
+      setError(friendlyMessage(err));
     } finally {
       setSending(false);
     }
@@ -216,7 +217,7 @@ export function Agendar() {
       await navigator.clipboard.writeText(result.pix_copia_cola);
       setCopied(true);
     } catch {
-      setError("Não consegui copiar automaticamente — selecione o código e copie.");
+      setError("Não consegui copiar automaticamente. Selecione o código e copie.");
     }
   }
 
@@ -236,7 +237,7 @@ export function Agendar() {
       setMeu(data.appointment);
       setMeuData(data.appointment.scheduled_date);
     } catch (err) {
-      setError((err as Error).message);
+      setError(friendlyMessage(err));
     } finally {
       setMeuLoading(false);
     }
@@ -250,7 +251,7 @@ export function Agendar() {
       await api("POST", `/api/public/agendamentos/${meu.identifier}/cancelar`, { telefone: lookupPhone });
       setMeu({ ...meu, status: "cancelled" });
     } catch (err) {
-      setError((err as Error).message);
+      setError(friendlyMessage(err));
     } finally {
       setMeuLoading(false);
     }
@@ -275,7 +276,7 @@ export function Agendar() {
       });
       setRemarcando(false);
     } catch (err) {
-      setError((err as Error).message);
+      setError(friendlyMessage(err));
     } finally {
       setMeuLoading(false);
     }
@@ -309,7 +310,7 @@ export function Agendar() {
         <header className="mb-6 text-center">
           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-700">{shopName}</p>
           <h1 className="mt-1 text-3xl font-extrabold tracking-tight">Agende seu horário</h1>
-          <p className="mt-1 text-sm text-stone-500">Escolha os serviços, o horário e pronto — sem baixar aplicativo.</p>
+          <p className="mt-1 text-sm text-stone-500">Escolha os serviços, o horário e pronto, sem baixar aplicativo.</p>
           {loja?.endereco && (
             <p className="mt-1 text-xs text-stone-500">{loja.endereco}</p>
           )}
@@ -333,8 +334,15 @@ export function Agendar() {
         )}
 
         {error && (
-          <div role="alert" className="mb-4 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-            {error}
+          <div role="alert" className="mb-4 flex flex-col items-start gap-3 rounded-2xl border border-red-200 bg-red-50 px-4 py-4 text-sm text-red-800">
+            <p>{error}</p>
+            <button
+              type="button"
+              className="min-h-12 rounded-2xl border border-red-200 bg-white px-4 text-sm font-semibold text-red-800"
+              onClick={() => window.location.reload()}
+            >
+              Tentar de novo
+            </button>
           </div>
         )}
 
@@ -346,7 +354,7 @@ export function Agendar() {
               </p>
             ) : (
               <>
-                <p className="mb-3 text-sm text-stone-600">Toque para escolher — pode ser mais de um, ex.: corte + barba.</p>
+                <p className="mb-3 text-sm text-stone-600">Toque para escolher. Pode ser mais de um, ex.: corte + barba.</p>
                 <div className="space-y-3">
                   {services.map((s) => {
                     const selected = serviceIds.includes(s.id);
@@ -403,7 +411,7 @@ export function Agendar() {
         {mode === "agendar" && step === 2 && chosenServices.length > 0 && (
           <section aria-label="Escolha o profissional e o horário">
             <div className="mb-3 flex items-center justify-between">
-              <button onClick={() => setStep(1)} className="min-h-11 rounded-full px-3 text-sm font-medium text-stone-600 active:scale-95">← Voltar</button>
+              <button onClick={() => setStep(1)} className="min-h-12 rounded-full px-3 text-sm font-medium text-stone-600 active:scale-95">← Voltar</button>
               <p className="text-sm text-stone-600">
                 <strong className="text-stone-900">{chosenServices.map((s) => s.name).join(" + ")}</strong> · {totalDuration} min · {formatBRL(totalPrice)}
               </p>
@@ -463,7 +471,7 @@ export function Agendar() {
             ) : slotsFechado ? (
               <p className="rounded-2xl bg-white px-4 py-8 text-center text-sm text-stone-500 shadow-sm">{slotsFechado}</p>
             ) : slots.length === 0 ? (
-              <p className="rounded-2xl bg-white px-4 py-8 text-center text-sm text-stone-500 shadow-sm">Nenhum horário neste dia — tente outro dia.</p>
+              <p className="rounded-2xl bg-white px-4 py-8 text-center text-sm text-stone-500 shadow-sm">Nenhum horário neste dia. Tente outro dia.</p>
             ) : (
               <div className="grid grid-cols-4 gap-2">
                 {slots.map((slot) => (
@@ -486,7 +494,7 @@ export function Agendar() {
         {mode === "agendar" && step === 3 && chosenServices.length > 0 && time && (
           <section aria-label="Seus dados">
             <div className="mb-4 flex items-center justify-between">
-              <button onClick={() => setStep(2)} className="min-h-11 rounded-full px-3 text-sm font-medium text-stone-600 active:scale-95">← Voltar</button>
+              <button onClick={() => setStep(2)} className="min-h-12 rounded-full px-3 text-sm font-medium text-stone-600 active:scale-95">← Voltar</button>
             </div>
             <div className="mb-5 rounded-[20px] bg-white p-4 shadow-sm">
               <p className="text-sm text-stone-500">Seu horário</p>
@@ -544,7 +552,7 @@ export function Agendar() {
               </p>
               <p className="mt-1 text-lg font-bold text-emerald-700">{formatBRL(result.total_price)}</p>
               {result.clube_cortesia && (
-                <p className="mt-1 text-sm font-medium text-emerald-700">Coberto pelo seu clube — valor 0 neste atendimento ✓</p>
+                <p className="mt-1 text-sm font-medium text-emerald-700">Coberto pelo seu clube: valor 0 neste atendimento ✓</p>
               )}
             </div>
             <button
@@ -562,11 +570,11 @@ export function Agendar() {
             <p className="mt-2 text-center text-xs text-stone-500">Ver, remarcar ou cancelar este horário</p>
             {result.sinal_valor !== undefined && result.sinal_valor > 0 && (
               <div className="mt-3 rounded-[20px] bg-white p-4 text-left shadow-sm">
-                <p className="mb-1 text-sm font-semibold">Sinal via Pix — {formatBRL(result.sinal_valor)}</p>
+                <p className="mb-1 text-sm font-semibold">Sinal via Pix: {formatBRL(result.sinal_valor)}</p>
                 <p className="text-sm text-stone-600">
                   {result.sinal_status === "aguardando"
                     ? "Pague o sinal abaixo para garantir o horário. O dono confirma o recebimento."
-                    : "O sinal não pôde ser cobrado por Pix agora — seu horário está agendado normalmente."}
+                    : "O sinal não pôde ser cobrado por Pix agora. Seu horário está agendado normalmente."}
                 </p>
               </div>
             )}
@@ -601,7 +609,7 @@ export function Agendar() {
         {mode === "meus" && (
           <section aria-label="Meus horários">
             <div className="mb-4 flex items-center justify-between">
-              <button onClick={() => { setMode("agendar"); setMeu(null); setError(null); setRemarcando(false); }} className="min-h-11 rounded-full px-3 text-sm font-medium text-stone-600 active:scale-95">← Voltar para agendar</button>
+              <button onClick={() => { setMode("agendar"); setMeu(null); setError(null); setRemarcando(false); }} className="min-h-12 rounded-full px-3 text-sm font-medium text-stone-600 active:scale-95">← Voltar para agendar</button>
             </div>
             <h2 className="mb-1 text-xl font-extrabold tracking-tight">Meus horários</h2>
             <p className="mb-4 text-sm text-stone-500">Informe o WhatsApp que você usou e o código do agendamento para ver, cancelar ou remarcar.</p>

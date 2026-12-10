@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   BUSINESS_TIMEZONE,
+  formatLongDateBusiness,
   nowTimeBusiness,
   partsInBusinessTz,
   shiftBusinessDate,
@@ -39,4 +40,12 @@ test("partsInBusinessTz devolve números coerentes", () => {
   assert.equal(p.day, 10);
   assert.equal(p.hour, 12);
   assert.equal(p.minute, 0);
+});
+
+test("formatLongDateBusiness mostra dia da semana e data por extenso", () => {
+  // 15:00 UTC = 12:00 em São Paulo no dia 10/12/2026 (quinta-feira).
+  assert.equal(
+    formatLongDateBusiness(new Date("2026-12-10T15:00:00Z")),
+    "quinta-feira, 10 de dezembro de 2026",
+  );
 });

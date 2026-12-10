@@ -8,6 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Badge } from "@/components/ui/badge";
 import { Pagination } from "./pagination";
 import { CreateProduct } from "./create-product";
+import { EmptyState } from "./page-states";
 import type { Product } from "../types";
 import { formatBRL } from "../../shared/format";
 
@@ -17,10 +18,10 @@ export function ProductList() {
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
 
   return (
-    <div className="space-y-4 p-4 sm:p-6">
-      <div className="flex items-center justify-between">
+    <div className="space-y-4 overflow-x-hidden p-4 sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold tracking-tight">Produtos</h1>
-        <Button size="sm" className="min-h-11 sm:min-h-0" onClick={() => setShowCreate(true)}>
+        <Button onClick={() => setShowCreate(true)}>
           <Plus className="mr-1 h-3.5 w-3.5" /> Adicionar produto
         </Button>
       </div>
@@ -30,15 +31,32 @@ export function ProductList() {
 
       <div className="relative">
         <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-        <Input className="h-11 pl-9 sm:h-9" placeholder="Buscar produtos..." value={productsSearch} onInput={(e) => setProductsSearch((e.target as HTMLInputElement).value)} />
+        <Input className="pl-9" placeholder="Buscar produtos" value={productsSearch} onInput={(e) => setProductsSearch((e.target as HTMLInputElement).value)} />
       </div>
 
       <Card>
         <CardContent className="p-0">
+          {products.length === 0 ? (
+            <EmptyState
+              title={productsSearch ? "Nenhum produto com esse nome" : "Nenhum produto cadastrado"}
+              description={
+                productsSearch
+                  ? "Limpe a busca para ver a lista toda."
+                  : "Cadastre pomadas, bebidas e outros itens para vender no atendimento."
+              }
+              action={
+                productsSearch ? (
+                  <Button variant="outline" onClick={() => setProductsSearch("")}>Limpar busca</Button>
+                ) : (
+                  <Button onClick={() => setShowCreate(true)}>
+                    <Plus className="mr-1 h-3.5 w-3.5" /> Adicionar produto
+                  </Button>
+                )
+              }
+            />
+          ) : (
+          <>
           <div className="divide-y lg:hidden">
-            {products.length === 0 && (
-              <p className="py-8 text-center text-sm text-muted-foreground">Nenhum produto encontrado</p>
-            )}
             {products.map((p) => (
               <div key={p.id} className="p-4">
                 <div className="flex items-start justify-between gap-3">
@@ -58,10 +76,10 @@ export function ProductList() {
                   <div><p className="text-xs text-muted-foreground">Estoque</p><p className="flex items-center gap-1 font-medium tabular-nums">{p.stock <= p.low_stock_alert && <AlertTriangle className="h-3.5 w-3.5 text-amber-500" />}{p.stock}</p></div>
                 </div>
                 <div className="mt-4 grid grid-cols-2 gap-2">
-                  <Button variant="outline" className="min-h-11" onClick={() => setEditingProduct(p)}>
+                  <Button variant="outline" className="min-h-12" onClick={() => setEditingProduct(p)}>
                     <Pencil className="mr-1.5 h-3.5 w-3.5" /> Editar
                   </Button>
-                  <Button variant="outline" className="min-h-11 text-destructive hover:text-destructive" onClick={() => deleteProduct(p.id)}>
+                  <Button variant="outline" className="min-h-12 text-destructive hover:text-destructive" onClick={() => deleteProduct(p.id)}>
                     <Trash2 className="mr-1.5 h-3.5 w-3.5" /> Excluir
                   </Button>
                 </div>
@@ -82,16 +100,13 @@ export function ProductList() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {products.length === 0 && (
-                <TableRow><TableCell colSpan={7} className="py-8 text-center text-muted-foreground">Nenhum produto encontrado</TableCell></TableRow>
-              )}
               {products.map((p) => (
                 <TableRow key={p.id}>
                   <TableCell>
                     <div className="font-medium">{p.name}</div>
                     {p.sku && <div className="text-xs text-muted-foreground">SKU: {p.sku}</div>}
                   </TableCell>
-                  <TableCell className="text-sm">{p.brand || "—"}</TableCell>
+                  <TableCell className="text-sm">{p.brand || "–"}</TableCell>
                   <TableCell>
                     {p.category && <Badge variant="outline" className="text-xs">{p.category}</Badge>}
                   </TableCell>
@@ -107,10 +122,10 @@ export function ProductList() {
                   </TableCell>
                   <TableCell>
                     <div className="flex gap-1">
-                    <Button aria-label={`Editar ${p.name}`} variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground" onClick={() => setEditingProduct(p)}>
+                    <Button aria-label={`Editar ${p.name}`} variant="ghost" size="icon" className="text-muted-foreground" onClick={() => setEditingProduct(p)}>
                       <Pencil className="h-3.5 w-3.5" />
                     </Button>
-                    <Button aria-label={`Excluir ${p.name}`} variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-destructive" onClick={() => deleteProduct(p.id)}>
+                    <Button aria-label={`Excluir ${p.name}`} variant="ghost" size="icon" className="text-muted-foreground hover:text-destructive" onClick={() => deleteProduct(p.id)}>
                       <Trash2 className="h-3.5 w-3.5" />
                     </Button>
                     </div>
@@ -120,6 +135,8 @@ export function ProductList() {
             </TableBody>
           </Table>
           </div>
+          </>
+          )}
         </CardContent>
       </Card>
       <Pagination pag={productsPag} setPage={setProductsPage} />

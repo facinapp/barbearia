@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import type { Product } from "../types";
+import { friendlyMessage } from "../lib/friendly-message";
 
 function numberOr(value: string, fallback: number): number {
   if (value.trim() === "") return fallback;
@@ -40,7 +41,7 @@ export function CreateProduct({ onClose, product }: { onClose: () => void; produ
       else await addProduct(data);
       onClose();
     } catch (err) {
-      setError((err as Error).message);
+      setError(friendlyMessage(err));
     } finally {
       setSaving(false);
     }

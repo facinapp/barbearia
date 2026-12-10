@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { DateInput, TimeInput } from "./date-input";
 import { formatISODateBR } from "../../shared/format";
+import { friendlyMessage } from "../lib/friendly-message";
 
 export function RescheduleAppointment({ appointment, onClose }: { appointment: Appointment; onClose: () => void }) {
   const { updateAppointment } = useApp();
@@ -34,7 +35,7 @@ export function RescheduleAppointment({ appointment, onClose }: { appointment: A
     } catch (err) {
       const clashes = conflictsFrom(err);
       if (clashes) setConflicts(clashes);
-      else setError((err as Error).message);
+      else setError(friendlyMessage(err));
     } finally {
       setSaving(false);
     }

@@ -12,8 +12,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { TimeInput } from "./date-input";
+import { PageSkeleton } from "./page-states";
 import { formatPhoneBR } from "../../shared/format";
 import type { DiaHorario, Settings } from "../types";
+import { friendlyMessage } from "../lib/friendly-message";
 
 const DIAS = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
 
@@ -43,12 +45,7 @@ export function SettingsView() {
   }, [settings]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!form) {
-    return (
-      <div className="p-6">
-        <h1 className="text-2xl font-bold tracking-tight">Configurações</h1>
-        <p className="mt-2 text-sm text-muted-foreground">Carregando...</p>
-      </div>
-    );
+    return <PageSkeleton rows={5} />;
   }
 
   const setDia = (dia: number, patch: Partial<DiaHorario>) => {
@@ -81,7 +78,7 @@ export function SettingsView() {
       });
       setSaved(true);
     } catch (err) {
-      setError((err as Error).message);
+      setError(friendlyMessage(err));
     } finally {
       setSaving(false);
     }
@@ -95,7 +92,7 @@ export function SettingsView() {
         await addFolga(staffId, dia);
       }
     } catch (err) {
-      setError((err as Error).message);
+      setError(friendlyMessage(err));
     }
   }
 
@@ -103,7 +100,7 @@ export function SettingsView() {
     <div className="space-y-6 p-4 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold tracking-tight">Configurações</h1>
-        <Button onClick={save} disabled={saving} className="min-h-11">
+        <Button onClick={save} disabled={saving} className="min-h-12">
           {saving ? "Salvando..." : saved ? "Salvo ✓" : "Salvar configurações"}
         </Button>
       </div>
@@ -125,7 +122,7 @@ export function SettingsView() {
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="cfg-endereco">Endereço</Label>
-              <Input id="cfg-endereco" value={form.endereco} onChange={(e) => { setForm({ ...form, endereco: (e.target as HTMLInputElement).value }); setSaved(false); }} placeholder="Rua, número — bairro, cidade" />
+              <Input id="cfg-endereco" value={form.endereco} onChange={(e) => { setForm({ ...form, endereco: (e.target as HTMLInputElement).value }); setSaved(false); }} placeholder="Rua, número, bairro, cidade" />
             </div>
           </div>
         </CardContent>
@@ -140,7 +137,7 @@ export function SettingsView() {
             const h = form.horarios[String(dia)];
             return (
               <div key={dia} className="flex flex-wrap items-center gap-3 rounded-xl border p-3">
-                <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium">
+                <label className="flex min-h-12 cursor-pointer items-center gap-2 text-sm font-medium">
                   <input
                     type="checkbox"
                     checked={h.aberto}
@@ -161,7 +158,7 @@ export function SettingsView() {
               </div>
             );
           })}
-          <p className="text-xs text-muted-foreground">A agenda pública só mostra horários dentro do expediente — dia fechado não aparece para o cliente.</p>
+          <p className="text-xs text-muted-foreground">A agenda pública só mostra horários dentro do expediente. Dia fechado não aparece para o cliente.</p>
         </CardContent>
       </Card>
 
@@ -199,7 +196,7 @@ export function SettingsView() {
 
       <Card>
         <CardHeader className="pb-3">
-          <CardTitle className="text-lg">WhatsApp — confirmação e lembrete</CardTitle>
+          <CardTitle className="text-lg">WhatsApp: confirmação e lembrete</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
           <p className="text-sm text-muted-foreground">
@@ -223,7 +220,7 @@ export function SettingsView() {
                     setForm({ ...form, lembrete_janelas: next });
                     setSaved(false);
                   }}
-                  className={`min-h-11 rounded-full px-4 text-sm font-medium transition-all active:scale-95 ${
+                  className={`min-h-12 rounded-full px-4 text-sm font-medium transition-all active:scale-95 ${
                     ativo ? "bg-emerald-700 text-white shadow-md" : "bg-secondary text-secondary-foreground"
                   }`}
                 >
@@ -232,9 +229,9 @@ export function SettingsView() {
               );
             })}
           </div>
-          <p className="text-xs text-muted-foreground">Escolha pelo menos uma janela — a confirmação do agendamento entra na fila sempre, na hora.</p>
+          <p className="text-xs text-muted-foreground">Escolha pelo menos uma janela. A confirmação do agendamento entra na fila sempre, na hora.</p>
           <div className="space-y-1.5">
-            <Label htmlFor="cfg-retorno">Lembrete de retorno — clientes sem visita há</Label>
+            <Label htmlFor="cfg-retorno">Lembrete de retorno: clientes sem visita há</Label>
             <select
               id="cfg-retorno"
               className="flex h-11 w-full rounded-md border border-input bg-background px-3 text-sm"
@@ -277,7 +274,7 @@ export function SettingsView() {
                 onChange={(e) => { setForm({ ...form, sinal_valor: Number((e.target as HTMLInputElement).value) || 0 }); setSaved(false); }}
               />
               <p className="text-xs text-muted-foreground">
-                O cliente recebe o Pix copia-e-cola do sinal ao agendar. Você confirma o recebimento à mão no detalhe do agendamento — sem webhook.
+                O cliente recebe o Pix copia-e-cola do sinal ao agendar. Você confirma o recebimento à mão no detalhe do agendamento.
               </p>
             </div>
           )}
@@ -292,7 +289,7 @@ export function SettingsView() {
           <CardTitle className="text-lg">Clube de assinaturas</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
-          <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium">
+          <label className="flex min-h-12 cursor-pointer items-center gap-2 text-sm font-medium">
             <input
               type="checkbox"
               checked={form.clube_ativo}
@@ -318,7 +315,7 @@ export function SettingsView() {
             </div>
           )}
           <p className="text-xs text-muted-foreground">
-            O assinante marca os serviços inclusos sem pagar na hora (valor 0, registrado como cortesia). O pagamento mensal do clube é registrado à mão, no detalhe do cliente — sem cobrança automática.
+            O assinante marca os serviços inclusos sem pagar na hora (valor 0, registrado como cortesia). O pagamento mensal do clube é registrado à mão, no detalhe do cliente, sem cobrança automática.
           </p>
         </CardContent>
       </Card>
@@ -342,7 +339,7 @@ export function SettingsView() {
                     <button
                       key={dia}
                       onClick={() => toggleFolga(s.id, dia, tem, folga?.id)}
-                      className={`min-h-11 rounded-full px-4 text-sm font-medium transition-all active:scale-95 ${
+                      className={`min-h-12 rounded-full px-4 text-sm font-medium transition-all active:scale-95 ${
                         tem ? "bg-amber-100 text-amber-800 ring-2 ring-amber-500" : "bg-secondary text-secondary-foreground"
                       }`}
                     >
@@ -351,7 +348,7 @@ export function SettingsView() {
                   );
                 })}
               </div>
-              <p className="mt-1 text-xs text-muted-foreground">Toque no dia para marcar a folga fixa de {s.name.split(" ")[0]} — nesses dias ele não aparece na agenda.</p>
+              <p className="mt-1 text-xs text-muted-foreground">Toque no dia para marcar a folga fixa de {s.name.split(" ")[0]}. nesses dias ele não aparece na agenda.</p>
             </div>
           ))}
         </CardContent>

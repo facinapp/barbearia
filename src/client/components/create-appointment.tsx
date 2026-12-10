@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 import { today } from "@/lib/dates";
 import { DateInput, TimeInput } from "./date-input";
 import { formatBRL } from "../../shared/format";
+import { friendlyMessage } from "../lib/friendly-message";
 
 interface Props {
   onClose: () => void;
@@ -65,7 +66,7 @@ export function CreateAppointment({ onClose, defaultDate, defaultClientId, defau
       // than thrown at the page as a failure: the booking is one field away.
       const clashes = conflictsFrom(err);
       if (clashes) setConflicts(clashes);
-      else setError((err as Error).message);
+      else setError(friendlyMessage(err));
     } finally {
       setSaving(false);
     }

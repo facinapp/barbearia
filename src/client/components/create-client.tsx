@@ -6,6 +6,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { formatPhoneBR, isValidPhoneBR } from "../../shared/format";
+import { friendlyMessage } from "../lib/friendly-message";
 
 export function CreateClient({ onClose }: { onClose: () => void }) {
   const { addClient, setError } = useApp();
@@ -23,7 +24,7 @@ export function CreateClient({ onClose }: { onClose: () => void }) {
       await addClient({ name: name.trim(), email, phone, notes });
       onClose();
     } catch (err) {
-      setError((err as Error).message);
+      setError(friendlyMessage(err));
     } finally {
       setSaving(false);
     }
@@ -49,7 +50,7 @@ export function CreateClient({ onClose }: { onClose: () => void }) {
               onChange={(e) => setPhone(formatPhoneBR((e.target as HTMLInputElement).value))}
               placeholder="(11) 99999-9999"
             />
-            <p className="text-xs text-muted-foreground">É por aqui que você fala com o cliente — lembretes e mensagens vão para esse número.</p>
+            <p className="text-xs text-muted-foreground">É por aqui que você fala com o cliente: lembretes e mensagens vão para esse número.</p>
           </div>
           <div className="space-y-1.5">
             <Label>E-mail (opcional)</Label>

@@ -95,6 +95,9 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
   } catch {
     throw new Error("Não consegui falar com o servidor. Confira a conexão e tente de novo.");
   }
-  if (!r.ok) throw new ApiError((data as { error?: string }).error || "Falha na requisição", r.status, data);
+  if (!r.ok) {
+    const raw = (data as { error?: string }).error;
+    throw new ApiError(raw || "Não consegui concluir o pedido. Tente de novo.", r.status, data);
+  }
   return data as T;
 }

@@ -39,7 +39,7 @@ function SidebarContent({ currentView, onNavigate, card }: { currentView: View; 
           <button
             key={item.view}
             className={cn(
-              "flex min-h-11 w-full items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-0",
+              "flex min-h-12 w-full items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               currentView === item.view
                 ? "bg-sidebar-accent text-sidebar-accent-foreground"
                 : "text-sidebar-foreground/70 hover:bg-sidebar-accent/50 hover:text-sidebar-foreground"
@@ -63,7 +63,7 @@ function SidebarContent({ currentView, onNavigate, card }: { currentView: View; 
       <Separator />
       <button
         onClick={() => { logout(); onNavigate?.(); }}
-        className="mx-2 mt-2 flex min-h-11 items-center gap-3 rounded-md px-3 py-2 text-sm font-medium text-sidebar-foreground/70 transition-colors hover:bg-sidebar-accent/50 hover:text-sidebar-foreground"
+        className="mx-2 mt-2 flex min-h-12 items-center gap-3 rounded-md px-3 py-2 text-sm font-medium text-sidebar-foreground/70 transition-colors hover:bg-sidebar-accent/50 hover:text-sidebar-foreground"
       >
         <LogOut className="h-4 w-4" />
         <span className="flex-1 text-left">Sair</span>
@@ -121,7 +121,7 @@ export function Sidebar({ currentView }: { currentView: View }) {
         </span>
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogTrigger asChild>
-            <Button variant="outline" className="min-h-11" aria-label="Abrir menu de navegação">
+            <Button variant="outline" className="min-h-12" aria-label="Abrir menu de navegação">
               <Menu className="h-4 w-4" />
               Menu
             </Button>
