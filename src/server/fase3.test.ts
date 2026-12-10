@@ -192,8 +192,8 @@ test("clube: assinante com cortesia não paga; depois dos cortes inclusos, cobra
 
 test("vendas: baixa o estoque, soma no caixa e recusa acima do estoque", async (t) => {
   const { db, call } = await setup(t);
-  const hoje = new Date();
-  const hojeISO = `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, "0")}-${String(hoje.getDate()).padStart(2, "0")}`;
+  const { todayBusiness } = await import("../shared/business-time.ts");
+  const hojeISO = todayBusiness();
   const criado = await call("POST", "/api/appointments", {
     client_id: 1, staff_id: 1, scheduled_date: hojeISO, start_time: "10:00", service_ids: [1],
   });

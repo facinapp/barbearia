@@ -82,13 +82,18 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
   if (body) {
     opts.body = JSON.stringify(body);
   }
-  const r = await fetch(path, opts);
+  let r: Response;
+  try {
+    r = await fetch(path, opts);
+  } catch {
+    throw new Error("Não consegui falar com o servidor. Confira a conexão e tente de novo.");
+  }
   const text = await r.text();
   let data: unknown;
   try {
     data = JSON.parse(text);
   } catch {
-    throw new Error(`Erro do servidor: ${r.status} ${r.statusText}`);
+    throw new Error("Não consegui falar com o servidor. Confira a conexão e tente de novo.");
   }
   if (!r.ok) throw new ApiError((data as { error?: string }).error || "Falha na requisição", r.status, data);
   return data as T;

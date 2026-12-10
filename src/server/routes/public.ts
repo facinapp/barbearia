@@ -29,9 +29,10 @@ import { tenantId } from "../lib/tenancy.js";
 import { nextAppointmentIdentifier } from "../lib/identifiers.js";
 import { buildPixPayload } from "../lib/pix.js";
 import { buildWhatsAppLink, confirmMessage } from "../lib/whatsapp.js";
-import { digitsOnly, isValidPhoneBR } from "../../shared/format.ts";
+import { digitsOnly, isValidPhoneBR, formatPhoneBR } from "../../shared/format.ts";
+import { todayBusiness, partsInBusinessTz } from "../../shared/business-time.ts";
 import {
-  getSettings, horarioDoDia, isFolga, type Settings,
+  getSettings, horarioDoDia, isFolga, folgasDoProfissional, type Settings,
 } from "../lib/settings.js";
 import { calcularSinal, clubeStatus, mesDe } from "../lib/retencao.js";
 import {
@@ -93,19 +94,16 @@ async function loadServices(tenant: string, ids: number[]): Promise<{ id: number
   return ids.map((id) => byId.get(id)!);
 }
 
-/** "2027-01-15" está no passado? (compara só a data, no calendário local) */
+/** "2027-01-15" está no passado? (fuso America/Sao_Paulo) */
 function isPastDate(dateISO: string): boolean {
-  const now = new Date();
-  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-  return dateISO < today;
+  return dateISO < todayBusiness();
 }
 
 /** O horário respeita a antecedência mínima? Só vale para o dia de hoje. */
 function respectsMinAdvance(settings: Settings, dateISO: string, time: string): boolean {
-  const now = new Date();
-  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-  if (dateISO !== today) return true;
-  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+  if (dateISO !== todayBusiness()) return true;
+  const p = partsInBusinessTz();
+  const nowMinutes = p.hour * 60 + p.minute;
   const start = toMinutes(time);
   if (start === null) return false;
   return start >= nowMinutes + settings.antecedencia_minima_min;
@@ -121,6 +119,30 @@ async function activeStaff(tenant: string): Promise<{ id: number; name: string }
 
 /**
  * O primeiro profissional livre num horário — ou null quando ninguém está.
+ * Aceita mapas pré-carregados (disponibilidade do dia) para não refazer
+ * consulta por horário.
+ */
+function firstFreeStaffFromCache(
+  staff: { id: number; name: string }[],
+  folgas: Set<number>,
+  busyByStaff: Map<number, Busy[]>,
+  start: string,
+  end: string,
+  preferId?: number | null,
+): { id: number; name: string } | null {
+  const ordered = preferId
+    ? [...staff.filter((s) => s.id === preferId), ...staff.filter((s) => s.id !== preferId)]
+    : staff;
+  for (const s of ordered) {
+    if (folgas.has(s.id)) continue;
+    const busy = busyByStaff.get(s.id) || [];
+    if (findConflicts(start, end, busy).length === 0) return s;
+  }
+  return null;
+}
+
+/**
+ * O primeiro profissional livre num horário — ou null quando ninguém está.
  * Respeita folga fixa, bloqueios e agendamentos. `preferId` tenta primeiro
  * o profissional pedido (remarcação mantém o mesmo barbeiro quando dá).
  */
@@ -128,15 +150,45 @@ async function firstFreeStaff(
   tenant: string, date: string, start: string, end: string, preferId?: number | null,
 ): Promise<{ id: number; name: string } | null> {
   const staff = await activeStaff(tenant);
-  const ordered = preferId
-    ? [...staff.filter((s) => s.id === preferId), ...staff.filter((s) => s.id !== preferId)]
-    : staff;
-  for (const s of ordered) {
-    if (await isFolga(tenant, s.id, date)) continue;
-    const busy = await busyForTenant(s.id, date, tenant);
-    if (findConflicts(start, end, busy).length === 0) return s;
+  const folgas = new Set<number>();
+  const busyByStaff = new Map<number, Busy[]>();
+  for (const s of staff) {
+    if (await isFolga(tenant, s.id, date)) folgas.add(s.id);
+    else busyByStaff.set(s.id, await busyForTenant(s.id, date, tenant));
   }
-  return null;
+  return firstFreeStaffFromCache(staff, folgas, busyByStaff, start, end, preferId);
+}
+
+/** Carrega ocupação de todos os profissionais do dia em 2 queries. */
+async function busyByStaffForDay(tenant: string, date: string, staffIds: number[]): Promise<Map<number, Busy[]>> {
+  const map = new Map<number, Busy[]>();
+  for (const id of staffIds) map.set(id, []);
+  if (staffIds.length === 0) return map;
+  const placeholders = staffIds.map(() => "?").join(",");
+  const appts = await query<{ staff_id: number; start_time: string; end_time: string; client_name: string | null }>(
+    `SELECT a.staff_id, a.start_time, a.end_time, cl.name as client_name
+     FROM appointments a
+     LEFT JOIN clients cl ON cl.id = a.client_id AND cl.tenant_id = a.tenant_id
+     WHERE a.tenant_id = ? AND a.scheduled_date = ? AND a.status != 'cancelled'
+       AND a.staff_id IN (${placeholders})`,
+    [tenant, date, ...staffIds],
+  );
+  for (const a of appts) {
+    const list = map.get(a.staff_id) || [];
+    list.push({ kind: "appointment", start_time: a.start_time, end_time: a.end_time, label: a.client_name || "outro agendamento" });
+    map.set(a.staff_id, list);
+  }
+  const blocks = await query<{ staff_id: number; start_time: string; end_time: string; reason: string | null }>(
+    `SELECT staff_id, start_time, end_time, reason FROM blocked_slots
+     WHERE tenant_id = ? AND blocked_date = ? AND staff_id IN (${placeholders})`,
+    [tenant, date, ...staffIds],
+  );
+  for (const b of blocks) {
+    const list = map.get(b.staff_id) || [];
+    list.push({ kind: "blocked", start_time: b.start_time, end_time: b.end_time, label: b.reason || "bloqueado" });
+    map.set(b.staff_id, list);
+  }
+  return map;
 }
 
 export function registerPublicRoutes(app: any): void {
@@ -219,18 +271,34 @@ export function registerPublicRoutes(app: any): void {
     const openEnd = toMinutes(horario.fim)!;
     const step = Math.max(5, settings.intervalo_min);
     const slots: { horario: string; disponivel: boolean }[] = [];
-    for (let minutes = openStart; minutes + totalDuration <= openEnd; minutes += step) {
-      const start = `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
-      const end = addMinutes(start, totalDuration);
-      let free: boolean;
-      if (!respectsMinAdvance(settings, q.data, start)) {
-        free = false;
-      } else if (staff) {
-        free = findConflicts(start, end, await busyForTenant(staff.id, q.data, tenant)).length === 0;
-      } else {
-        free = (await firstFreeStaff(tenant, q.data, start, end)) !== null;
+
+    // Ocupação do dia carregada uma vez — sem query por horário (era 10–15s).
+    if (staff) {
+      const busy = await busyForTenant(staff.id, q.data, tenant);
+      for (let minutes = openStart; minutes + totalDuration <= openEnd; minutes += step) {
+        const start = `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+        const end = addMinutes(start, totalDuration);
+        const free = respectsMinAdvance(settings, q.data, start)
+          && findConflicts(start, end, busy).length === 0;
+        slots.push({ horario: start, disponivel: free });
       }
-      slots.push({ horario: start, disponivel: free });
+    } else {
+      const staffList = await activeStaff(tenant);
+      const folgaRows = await Promise.all(staffList.map(async (s) => ({
+        id: s.id,
+        folga: (await folgasDoProfissional(tenant, s.id)),
+      })));
+      const weekday = new Date(`${q.data}T12:00:00`).getDay();
+      const folgas = new Set(folgaRows.filter((r) => r.folga.includes(weekday)).map((r) => r.id));
+      const available = staffList.filter((s) => !folgas.has(s.id));
+      const busyByStaff = await busyByStaffForDay(tenant, q.data, available.map((s) => s.id));
+      for (let minutes = openStart; minutes + totalDuration <= openEnd; minutes += step) {
+        const start = `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+        const end = addMinutes(start, totalDuration);
+        const free = respectsMinAdvance(settings, q.data, start)
+          && firstFreeStaffFromCache(available, folgas, busyByStaff, start, end) !== null;
+        slots.push({ horario: start, disponivel: free });
+      }
     }
     return c.json({ slots }, 200);
   });
@@ -270,7 +338,8 @@ export function registerPublicRoutes(app: any): void {
     if (!isValidPhoneBR(body.telefone)) {
       return c.json({ error: "Telefone inválido — use DDD + número, ex.: (11) 99999-9999." }, 400);
     }
-    const phone = digitsOnly(body.telefone);
+    const phoneDigits = digitsOnly(body.telefone);
+    const phone = formatPhoneBR(phoneDigits);
     const ids = body.servico_ids && body.servico_ids.length > 0
       ? body.servico_ids
       : body.servico_id ? [body.servico_id] : [];
@@ -324,7 +393,7 @@ export function registerPublicRoutes(app: any): void {
     // O telefone no banco pode estar formatado "(11) 99999-0001" (seed) ou
     // só dígitos — a busca normaliza os dois lados para não duplicar o cliente.
     let client = await get<{ id: number }>(
-      `SELECT id FROM clients WHERE tenant_id = ? AND ${PHONE_NORM} = ?`, [tenant, phone],
+      `SELECT id FROM clients WHERE tenant_id = ? AND ${PHONE_NORM} = ?`, [tenant, phoneDigits],
     );
     if (!client) {
       const result = await run(
@@ -499,13 +568,13 @@ export function registerPublicRoutes(app: any): void {
     if (!apt) return c.json({ error: "Não encontrei um agendamento com esse WhatsApp e código." }, 404);
     if (apt.status === "cancelled") return c.json({ error: "Esse horário já foi cancelado." }, 400);
     if (apt.status === "completed") return c.json({ error: "Esse atendimento já foi concluído." }, 400);
-    const now = new Date();
-    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    const today = todayBusiness();
     if ((apt.scheduled_date as string) < today) {
       return c.json({ error: "Esse horário já passou." }, 400);
     }
     if ((apt.scheduled_date as string) === today) {
-      const nowMinutes = now.getHours() * 60 + now.getMinutes();
+      const p = partsInBusinessTz();
+      const nowMinutes = p.hour * 60 + p.minute;
       if (toMinutes(apt.start_time as string)! <= nowMinutes) {
         return c.json({ error: "Esse horário já passou." }, 400);
       }

@@ -52,8 +52,26 @@ function Painel() {
   }, [view, id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const renderMain = () => {
-    if (view === "appointments" && id && appState.selectedAppointment) return <AppointmentDetail />;
-    if (view === "clients" && id && appState.selectedClient) return <ClientDetail />;
+    if (view === "appointments" && id) {
+      if (appState.selectedAppointment && String(appState.selectedAppointment.id) === id) {
+        return <AppointmentDetail />;
+      }
+      return (
+        <div className="flex h-full items-center justify-center text-muted-foreground">
+          Abrindo agendamento...
+        </div>
+      );
+    }
+    if (view === "clients" && id) {
+      if (appState.selectedClient && String(appState.selectedClient.id) === id) {
+        return <ClientDetail />;
+      }
+      return (
+        <div className="flex h-full items-center justify-center text-muted-foreground">
+          Abrindo cliente...
+        </div>
+      );
+    }
     switch (view) {
       case "calendar": return <CalendarView />;
       case "appointments": return <AppointmentList />;
@@ -103,20 +121,22 @@ export function App() {
         }
       } catch { /* sem Access — segue para o PIN / login por conta */ }
       try {
+        // Token válido primeiro: conta criada por e-mail/Google já chega
+        // em /painel?tenant=... com o JWT — se checarmos pin===false antes,
+        // a sessão é jogada de volta para a landing.
+        if (getOwnerToken() && (await ownerMe())) {
+          setAuth("ok");
+          return;
+        }
         const st = await ownerStatus();
         setStatus(st);
         if (!st.configurado) {
           setAuth("setup");
           return;
         }
-        // Conta de e-mail/Google/Access: não tem PIN — o login é na
-        // landing (porta de entrada), não na tela de PIN.
+        // Conta de e-mail/Google/Access sem token: o login é na landing.
         if (st.pin === false) {
           window.location.href = "/";
-          return;
-        }
-        if (getOwnerToken() && (await ownerMe())) {
-          setAuth("ok");
           return;
         }
         setAuth("login");

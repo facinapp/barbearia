@@ -8,6 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Pagination } from "./pagination";
 import { CreateClient } from "./create-client";
 import { waMeLink } from "../../shared/mensagens";
+import { formatPhoneBR } from "../../shared/format";
 
 export function ClientList() {
   const { clients, clientsPag, setClientsPage, clientsSearch, setClientsSearch, deleteClient, navigate } = useApp();
@@ -58,9 +59,9 @@ export function ClientList() {
                         className="inline-flex items-center gap-1.5 font-medium text-primary hover:underline"
                         onClick={(e) => e.stopPropagation()}
                       >
-                        <MessageCircle className="h-3.5 w-3.5" /> {c.phone}
+                        <MessageCircle className="h-3.5 w-3.5" /> {formatPhoneBR(c.phone || "") || c.phone}
                       </a>
-                    ) : (c.phone || "—")}
+                    ) : (formatPhoneBR(c.phone || "") || c.phone || "—")}
                   </TableCell>
                   <TableCell className="text-center">{c.appointment_count || 0}</TableCell>
                   <TableCell>

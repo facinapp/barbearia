@@ -9,7 +9,7 @@ import { Separator } from "@/components/ui/separator";
 import { StatusBadge } from "./status-badge";
 import { RescheduleAppointment } from "./reschedule-appointment";
 import { conflictsFrom, conflictSentence } from "@/lib/conflicts";
-import { formatBRL, formatISODateBR } from "../../shared/format";
+import { formatBRL, formatISODateBR, formatPhoneBR } from "../../shared/format";
 import { confirmacaoDonoMessage, waMeLink } from "../../shared/mensagens";
 import { FORMAS_PAGAMENTO } from "../types";
 
@@ -117,12 +117,27 @@ export function AppointmentDetail() {
 
   return (
     <div className="space-y-6 p-6">
-      <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center gap-3">
         <Button variant="ghost" size="sm" onClick={() => navigate("/appointments")}>
           <ArrowLeft className="mr-1 h-4 w-4" /> Voltar
         </Button>
         <h1 className="flex-1 text-2xl font-bold">{apt.identifier}</h1>
         <StatusBadge status={apt.status} />
+        {(apt.status === "booked" || apt.status === "in_progress") && (
+          <Button variant="outline" size="sm" onClick={() => handleStatusChange("confirmed")}>
+            Confirmar
+          </Button>
+        )}
+        {apt.status !== "completed" && apt.status !== "cancelled" && apt.status !== "no_show" && (
+          <Button size="sm" onClick={() => handleStatusChange("completed")}>
+            Concluir
+          </Button>
+        )}
+        {apt.status !== "cancelled" && apt.status !== "completed" && (
+          <Button variant="outline" size="sm" className="text-red-700" onClick={() => handleStatusChange("cancelled")}>
+            Cancelar
+          </Button>
+        )}
         <Button variant="destructive" size="sm" onClick={() => deleteAppointment(apt.id)}>
           <Trash2 className="mr-1 h-3.5 w-3.5" /> Excluir
         </Button>
@@ -146,7 +161,7 @@ export function AppointmentDetail() {
                   <button className="text-sm font-medium text-primary hover:underline" onClick={() => navigate(`/clients/${apt.client_id}`)}>
                     {apt.client_name}
                   </button>
-                  {apt.client_phone && <p className="text-xs text-muted-foreground">{apt.client_phone}</p>}
+                  {apt.client_phone && <p className="text-xs text-muted-foreground">{formatPhoneBR(apt.client_phone)}</p>}
                 </div>
               </div>
               <Separator />
@@ -252,7 +267,7 @@ export function AppointmentDetail() {
                 <p className="text-sm">
                   Sinal de <strong>{formatBRL(apt.sinal_valor)}</strong> ·{" "}
                   {apt.sinal_status === "confirmado" ? "recebido ✓"
-                    : apt.sinal_status === "isento" ? "isento (sem chave Pix configurada)"
+                    : apt.sinal_status === "isento" ? "isento (Pix ainda não disponível nesta barbearia)"
                     : "aguardando recebimento"}
                 </p>
                 {apt.sinal_status === "aguardando" && (

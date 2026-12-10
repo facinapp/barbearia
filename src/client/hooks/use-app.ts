@@ -426,7 +426,8 @@ export function useAppState(isAgent: boolean, navigate: (to: string) => void): A
 
   const logout = useCallback(() => {
     ownerLogout();
-    window.location.href = "/login";
+    // Conta por e-mail/Google volta à landing; PIN do piloto usa /login.
+    window.location.href = "/";
   }, []);
 
   return {

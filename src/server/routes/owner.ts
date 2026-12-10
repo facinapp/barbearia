@@ -19,6 +19,7 @@ import {
   requireOwner, signOwnerToken, resolveOwnerSecret, verifyOwnerPin,
   ownerAuthSource, createOwnerAuth, isValidPin, getOwnerAuth,
 } from "../lib/auth.js";
+import { todayBusiness, nowTimeBusiness } from "../../shared/business-time.ts";
 
 const ErrorSchema = z.object({ error: z.string() }).openapi("OwnerError");
 
@@ -136,59 +137,75 @@ export function registerOwnerRoutes(app: any): void {
     const tenant = tenantId(c);
     const denied = await requireOwner(c, tenant);
     if (denied) return denied;
-    const today = new Date().toISOString().split("T")[0];
-    const now = new Date();
-    const nowTime = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
-    const total = await get<{ count: number }>(
-      "SELECT COUNT(*) as count FROM appointments WHERE tenant_id = ? AND scheduled_date = ?",
-      [tenant, today],
-    );
-    const done = await get<{ total: number }>(
-      "SELECT COALESCE(SUM(total_price), 0) as total FROM appointments WHERE tenant_id = ? AND scheduled_date = ? AND status = 'completed'",
-      [tenant, today],
-    );
-    const byStatus = await query<{ status: string; quantidade: number }>(
-      "SELECT status, COUNT(*) as quantidade FROM appointments WHERE tenant_id = ? AND scheduled_date = ? GROUP BY status",
-      [tenant, today],
-    );
-    const byForma = await query<{ forma_pagamento: string; quantidade: number; valor: number }>(
-      `SELECT forma_pagamento, COUNT(*) as quantidade, COALESCE(SUM(total_price), 0) as valor
-       FROM appointments
-       WHERE tenant_id = ? AND scheduled_date = ? AND status = 'completed' AND forma_pagamento != ''
-       GROUP BY forma_pagamento`,
-      [tenant, today],
-    );
-    const comissoes = await query<{ staff_id: number; staff_name: string; comissao: number }>(
-      `SELECT a.staff_id, COALESCE(s.name, '') as staff_name, COALESCE(SUM(a.comissao_valor), 0) as comissao
-       FROM appointments a LEFT JOIN staff s ON s.id = a.staff_id
-       WHERE a.tenant_id = ? AND a.scheduled_date = ? AND a.status = 'completed' AND a.staff_id IS NOT NULL
-       GROUP BY a.staff_id ORDER BY comissao DESC`,
-      [tenant, today],
-    );
-    const next = await query<Record<string, unknown>>(
-      `SELECT a.id, a.start_time, cl.name as client_name, COALESCE(s.name, '') as staff_name, a.total_price
+    const today = todayBusiness();
+    const nowTime = nowTimeBusiness();
+    // Uma passagem pelo dia: totais, status, formas, comissões e próximos
+    // saem da mesma lista filtrada pelo tenant da sessão.
+    const doDia = await query<{
+      id: number; status: string; start_time: string; total_price: number;
+      forma_pagamento: string; comissao_valor: number; staff_id: number | null;
+      client_name: string; staff_name: string;
+    }>(
+      `SELECT a.id, a.status, a.start_time, a.total_price, a.forma_pagamento, a.comissao_valor, a.staff_id,
+              COALESCE(cl.name, '') as client_name, COALESCE(s.name, '') as staff_name
        FROM appointments a
-       LEFT JOIN clients cl ON cl.id = a.client_id
-       LEFT JOIN staff s ON s.id = a.staff_id
-       WHERE a.tenant_id = ? AND a.scheduled_date = ? AND a.status IN ('booked', 'confirmed') AND a.start_time >= ?
-       ORDER BY a.start_time ASC LIMIT 3`,
-      [tenant, today, nowTime],
+       LEFT JOIN clients cl ON cl.id = a.client_id AND cl.tenant_id = a.tenant_id
+       LEFT JOIN staff s ON s.id = a.staff_id AND s.tenant_id = a.tenant_id
+       WHERE a.tenant_id = ? AND a.scheduled_date = ?
+       ORDER BY a.start_time ASC`,
+      [tenant, today],
     );
+    const porStatusMap = new Map<string, number>();
+    const porFormaMap = new Map<string, { quantidade: number; valor: number }>();
+    const comissaoMap = new Map<number, { staff_name: string; comissao: number }>();
+    let valorConcluido = 0;
+    for (const a of doDia) {
+      porStatusMap.set(a.status, (porStatusMap.get(a.status) || 0) + 1);
+      if (a.status === "completed") {
+        valorConcluido += a.total_price || 0;
+        if (a.forma_pagamento) {
+          const cur = porFormaMap.get(a.forma_pagamento) || { quantidade: 0, valor: 0 };
+          cur.quantidade += 1;
+          cur.valor += a.total_price || 0;
+          porFormaMap.set(a.forma_pagamento, cur);
+        }
+        if (a.staff_id != null) {
+          const cur = comissaoMap.get(a.staff_id) || { staff_name: a.staff_name, comissao: 0 };
+          cur.comissao += a.comissao_valor || 0;
+          cur.staff_name = a.staff_name || cur.staff_name;
+          comissaoMap.set(a.staff_id, cur);
+        }
+      }
+    }
+    const proximos = doDia
+      .filter((a) => (a.status === "booked" || a.status === "confirmed") && a.start_time >= nowTime)
+      .slice(0, 3)
+      .map((a) => ({
+        id: a.id,
+        start_time: a.start_time,
+        client_name: a.client_name,
+        staff_name: a.staff_name,
+        total_price: a.total_price,
+      }));
     const vendasHoje = await get<{ quantidade: number; valor: number }>(
       `SELECT COUNT(*) as quantidade, COALESCE(SUM(v.preco_unitario * v.quantidade), 0) as valor
-       FROM vendas_produtos v JOIN appointments a ON a.id = v.appointment_id
+       FROM vendas_produtos v JOIN appointments a ON a.id = v.appointment_id AND a.tenant_id = v.tenant_id
        WHERE v.tenant_id = ? AND a.scheduled_date = ?`,
       [tenant, today],
     );
     return c.json({
       data: today,
-      quantidade: total?.count || 0,
-      valor_concluido: done?.total || 0,
-      por_status: byStatus,
-      por_forma_pagamento: byForma,
-      comissoes,
+      quantidade: doDia.length,
+      valor_concluido: valorConcluido,
+      por_status: [...porStatusMap.entries()].map(([status, quantidade]) => ({ status, quantidade })),
+      por_forma_pagamento: [...porFormaMap.entries()].map(([forma_pagamento, v]) => ({
+        forma_pagamento, quantidade: v.quantidade, valor: v.valor,
+      })),
+      comissoes: [...comissaoMap.entries()]
+        .map(([staff_id, v]) => ({ staff_id, staff_name: v.staff_name, comissao: v.comissao }))
+        .sort((a, b) => b.comissao - a.comissao),
       vendas_hoje: { quantidade: vendasHoje?.quantidade || 0, valor: vendasHoje?.valor || 0 },
-      proximos: next,
+      proximos,
     }, 200);
   });
 }

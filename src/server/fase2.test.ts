@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { DatabaseSync } from "node:sqlite";
 import { before, test } from "node:test";
+import { todayBusiness, shiftBusinessDate } from "../shared/business-time.ts";
 
 // Bundle das rotas reais (mesmo padrão de appointments.test.ts).
 const require = createRequire(import.meta.url);
@@ -55,14 +56,11 @@ const BOOK = (patch: object = {}) => ({
 });
 
 function todayISO(): string {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  return todayBusiness();
 }
 
 function tomorrowISO(): string {
-  const d = new Date();
-  d.setDate(d.getDate() + 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  return shiftBusinessDate(todayBusiness(), 1);
 }
 
 // ── 1. Autenticação ────────────────────────────────────────────────

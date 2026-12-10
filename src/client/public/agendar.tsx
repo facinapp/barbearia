@@ -15,6 +15,7 @@ import { useEffect, useMemo, useState } from "preact/hooks";
 import { api } from "../api";
 import { DateInput } from "../components/date-input";
 import { formatPhoneBR, formatBRL, formatISODateBR, isValidPhoneBR } from "../../shared/format";
+import { todayBusiness, shiftBusinessDate } from "../../shared/business-time";
 import type { Service, Staff, DiaHorario } from "../types";
 
 interface Slot {
@@ -66,9 +67,7 @@ interface Loja {
 const DIAS_CURTO = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
 
 function todayStr(offsetDays = 0): string {
-  const d = new Date();
-  d.setDate(d.getDate() + offsetDays);
-  return d.toISOString().split("T")[0];
+  return shiftBusinessDate(todayBusiness(), offsetDays);
 }
 
 function dateLabelBR(iso: string): string {
@@ -491,8 +490,12 @@ export function Agendar() {
             </div>
             <div className="mb-5 rounded-[20px] bg-white p-4 shadow-sm">
               <p className="text-sm text-stone-500">Seu horário</p>
-              <p className="text-lg font-bold">{chosenServices.map((s) => s.name).join(" + ")} com {professional ? professional.name : "quem estiver livre"}</p>
-              <p className="text-sm text-stone-600">{weekdayShort(date)} · {dateLabelBR(date)} às {time} · {totalDuration} min</p>
+              <p className="text-lg font-bold">
+                {`${chosenServices.map((s) => s.name).join(" + ")} com ${professional ? professional.name : "quem estiver livre"}`}
+              </p>
+              <p className="text-sm text-stone-600">
+                {`${weekdayShort(date)} · ${dateLabelBR(date)} às ${time} · ${totalDuration} min`}
+              </p>
               <p className="mt-1 text-lg font-bold text-emerald-700">{formatBRL(totalPrice)}</p>
             </div>
             <label className="mb-1 block text-sm font-semibold" htmlFor="nome">Seu nome</label>
@@ -529,15 +532,34 @@ export function Agendar() {
           <section aria-label="Agendamento confirmado" className="text-center">
             <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-emerald-700 text-2xl text-white shadow-md">✓</div>
             <h2 className="text-2xl font-extrabold tracking-tight">Horário confirmado!</h2>
-            <p className="mt-1 text-sm text-stone-600">Código {result.appointment.identifier} — guarde para cancelar ou remarcar</p>
+            <p className="mt-1 text-sm text-stone-600">
+              {`Código ${result.appointment.identifier}. Guarde para cancelar ou remarcar.`}
+            </p>
             <div className="mt-5 rounded-[20px] bg-white p-5 text-left shadow-sm">
-              <p className="text-lg font-bold">{result.servicos.map((s) => s.name).join(" + ")} com {result.profissional_nome}</p>
-              <p className="text-sm text-stone-600">{dateLabelBR(result.appointment.scheduled_date)} às {result.appointment.start_time} – {result.appointment.end_time}</p>
+              <p className="text-lg font-bold">
+                {`${result.servicos.map((s) => s.name).join(" + ")} com ${result.profissional_nome}`}
+              </p>
+              <p className="text-sm text-stone-600">
+                {`${dateLabelBR(result.appointment.scheduled_date)} às ${result.appointment.start_time} – ${result.appointment.end_time}`}
+              </p>
               <p className="mt-1 text-lg font-bold text-emerald-700">{formatBRL(result.total_price)}</p>
               {result.clube_cortesia && (
                 <p className="mt-1 text-sm font-medium text-emerald-700">Coberto pelo seu clube — valor 0 neste atendimento ✓</p>
               )}
             </div>
+            <button
+              onClick={() => {
+                setLookupPhone(phone);
+                setLookupCodigo(result.appointment.identifier);
+                setMode("meus");
+                setError(null);
+                setRemarcando(false);
+              }}
+              className="mt-4 flex min-h-14 w-full items-center justify-center rounded-2xl bg-stone-900 text-lg font-bold text-white shadow-md transition-all active:scale-[0.97]"
+            >
+              Meus horários
+            </button>
+            <p className="mt-2 text-center text-xs text-stone-500">Ver, remarcar ou cancelar este horário</p>
             {result.sinal_valor !== undefined && result.sinal_valor > 0 && (
               <div className="mt-3 rounded-[20px] bg-white p-4 text-left shadow-sm">
                 <p className="mb-1 text-sm font-semibold">Sinal via Pix — {formatBRL(result.sinal_valor)}</p>

@@ -282,7 +282,7 @@ export function SettingsView() {
             </div>
           )}
           <p className="text-xs text-muted-foreground">
-            Sem a chave Pix configurada no Worker, o sinal não pode ser exigido: o agendamento segue normal e o painel avisa.
+            Se o Pix da barbearia ainda não estiver ativo no facin, o sinal não é cobrado: o horário segue normal e o painel avisa.
           </p>
         </CardContent>
       </Card>

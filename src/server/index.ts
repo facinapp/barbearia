@@ -12,7 +12,8 @@ import { registerSettingsRoutes } from "./routes/settings.js";
 import { registerLembretesRoutes } from "./routes/lembretes.js";
 import { registerRetencaoRoutes } from "./routes/retencao.js";
 import { registerAuthRoutes } from "./routes/auth.js";
-import { isValidPhoneBR } from "../shared/format.ts";
+import { isValidPhoneBR, clientMatchesSearch, formatPhoneBR, digitsOnly } from "../shared/format.ts";
+import { todayBusiness } from "../shared/business-time.ts";
 import { registerMensagensRoutes } from "./routes/mensagens.js";
 import { requireOwner } from "./lib/auth.js";
 import { cancelarFilaPendente, gerarFilaParaAgendamento, carregarAgendamentoFila } from "./lib/lembretes.js";
@@ -277,17 +278,24 @@ const getStats = createRoute({
 });
 
 app.openapi(getStats, async (c) => {
-  const today = new Date().toISOString().split("T")[0];
-  const appointments = await get<{ count: number }>("SELECT COUNT(*) as count FROM appointments WHERE tenant_id = ?", [tenantId(c)]);
-  const clients = await get<{ count: number }>("SELECT COUNT(*) as count FROM clients WHERE tenant_id = ?", [tenantId(c)]);
-  const staff = await get<{ count: number }>("SELECT COUNT(*) as count FROM staff WHERE tenant_id = ? AND active = 1", [tenantId(c)]);
-  const services = await get<{ count: number }>("SELECT COUNT(*) as count FROM services WHERE tenant_id = ? AND active = 1", [tenantId(c)]);
-  const products = await get<{ count: number }>("SELECT COUNT(*) as count FROM products WHERE tenant_id = ?", [tenantId(c)]);
-  const todayAppointments = await get<{ count: number }>("SELECT COUNT(*) as count FROM appointments WHERE tenant_id = ? AND scheduled_date = ?", [tenantId(c), today]);
-  const upcomingAppointments = await get<{ count: number }>("SELECT COUNT(*) as count FROM appointments WHERE tenant_id = ? AND status IN ('booked', 'confirmed') AND scheduled_date >= ?", [tenantId(c), today]);
-  const completedAppointments = await get<{ count: number }>("SELECT COUNT(*) as count FROM appointments WHERE tenant_id = ? AND status = 'completed'", [tenantId(c)]);
-  const completedServiceValue = await get<{ total: number }>("SELECT COALESCE(SUM(total_price), 0) as total FROM appointments WHERE tenant_id = ? AND status = 'completed'", [tenantId(c)]);
-  const lowStock = await get<{ count: number }>("SELECT COUNT(*) as count FROM products WHERE tenant_id = ? AND stock <= low_stock_alert", [tenantId(c)]);
+  const today = todayBusiness();
+  const tenant = tenantId(c);
+  const [
+    appointments, clients, staff, services, products,
+    todayAppointments, upcomingAppointments, completedAppointments,
+    completedServiceValue, lowStock,
+  ] = await Promise.all([
+    get<{ count: number }>("SELECT COUNT(*) as count FROM appointments WHERE tenant_id = ?", [tenant]),
+    get<{ count: number }>("SELECT COUNT(*) as count FROM clients WHERE tenant_id = ?", [tenant]),
+    get<{ count: number }>("SELECT COUNT(*) as count FROM staff WHERE tenant_id = ? AND active = 1", [tenant]),
+    get<{ count: number }>("SELECT COUNT(*) as count FROM services WHERE tenant_id = ? AND active = 1", [tenant]),
+    get<{ count: number }>("SELECT COUNT(*) as count FROM products WHERE tenant_id = ?", [tenant]),
+    get<{ count: number }>("SELECT COUNT(*) as count FROM appointments WHERE tenant_id = ? AND scheduled_date = ?", [tenant, today]),
+    get<{ count: number }>("SELECT COUNT(*) as count FROM appointments WHERE tenant_id = ? AND status IN ('booked', 'confirmed') AND scheduled_date >= ?", [tenant, today]),
+    get<{ count: number }>("SELECT COUNT(*) as count FROM appointments WHERE tenant_id = ? AND status = 'completed'", [tenant]),
+    get<{ total: number }>("SELECT COALESCE(SUM(total_price), 0) as total FROM appointments WHERE tenant_id = ? AND status = 'completed'", [tenant]),
+    get<{ count: number }>("SELECT COUNT(*) as count FROM products WHERE tenant_id = ? AND stock <= low_stock_alert", [tenant]),
+  ]);
   return c.json({
     appointments: appointments?.count || 0,
     clients: clients?.count || 0,
@@ -383,34 +391,46 @@ const getCalendar = createRoute({
 
 app.openapi(getCalendar, async (c) => {
   const { start, end } = c.req.valid("query");
+  const tenant = tenantId(c);
+  // Mesma consulta da lista de agendamentos (mesmo tenant, mesmo fuso via
+  // scheduled_date civil). Serviços vêm em lote — sem N+1 por horário.
   const appointments = await query<Record<string, unknown>>(
     `SELECT a.*, cl.name as client_name, cl.phone as client_phone,
             s.name as staff_name, s.color as staff_color
      FROM appointments a
-     LEFT JOIN clients cl ON cl.id = a.client_id
-     LEFT JOIN staff s ON s.id = a.staff_id
+     LEFT JOIN clients cl ON cl.id = a.client_id AND cl.tenant_id = a.tenant_id
+     LEFT JOIN staff s ON s.id = a.staff_id AND s.tenant_id = a.tenant_id
      WHERE a.tenant_id = ? AND a.scheduled_date >= ? AND a.scheduled_date <= ? AND a.status != 'cancelled'
-     ORDER BY a.start_time ASC`,
-    [tenantId(c), start, end],
+     ORDER BY a.scheduled_date ASC, a.start_time ASC`,
+    [tenant, start, end],
   );
 
-  // Attach services to each appointment
-  for (const apt of appointments) {
+  if (appointments.length > 0) {
+    const ids = appointments.map((a) => a.id as number);
     const svcs = await query<Record<string, unknown>>(
       `SELECT aps.*, sv.name as service_name FROM appointment_services aps
        LEFT JOIN services sv ON sv.id = aps.service_id
-       WHERE aps.appointment_id = ?`,
-      [apt.id],
+       WHERE aps.appointment_id IN (${ids.map(() => "?").join(",")})`,
+      ids,
     );
-    (apt as Record<string, unknown>).appointment_services = svcs;
+    const byApt = new Map<number, Record<string, unknown>[]>();
+    for (const s of svcs) {
+      const aid = s.appointment_id as number;
+      const list = byApt.get(aid) || [];
+      list.push(s);
+      byApt.set(aid, list);
+    }
+    for (const apt of appointments) {
+      (apt as Record<string, unknown>).appointment_services = byApt.get(apt.id as number) || [];
+    }
   }
 
   const blocked = await query<Record<string, unknown>>(
     `SELECT b.*, s.name as staff_name FROM blocked_slots b
-     LEFT JOIN staff s ON s.id = b.staff_id
+     LEFT JOIN staff s ON s.id = b.staff_id AND s.tenant_id = b.tenant_id
      WHERE b.tenant_id = ? AND b.blocked_date >= ? AND b.blocked_date <= ?
      ORDER BY b.start_time ASC`,
-    [tenantId(c), start, end],
+    [tenant, start, end],
   );
 
   return c.json({ appointments, blocked_slots: blocked }, 200);
@@ -751,20 +771,36 @@ app.openapi(listClients, async (c) => {
   const page = parseInt(q.page || "1", 10);
   const limit = parseInt(q.limit || "50", 10);
   const offset = (page - 1) * limit;
+  const tenant = tenantId(c);
+  const search = (q.search ?? "").trim();
 
-  let where = "WHERE c.tenant_id = ?";
-  const params: unknown[] = [tenantId(c)];
-  if (q.search) {
-    where += " AND (c.name LIKE ? OR c.email LIKE ? OR c.phone LIKE ?)";
-    const s = `%${q.search}%`;
-    params.push(s, s, s);
+  // Busca sem acento + trecho de telefone: filtra em memória (carteira de
+  // barbearia é pequena) para não depender de extensão unaccent no D1.
+  if (search) {
+    const all = await query<Record<string, unknown>>(
+      `SELECT c.*, (SELECT COUNT(*) FROM appointments WHERE client_id = c.id AND tenant_id = c.tenant_id) as appointment_count
+       FROM clients c WHERE c.tenant_id = ? ORDER BY c.name ASC`,
+      [tenant],
+    );
+    const matched = all.filter((row) => clientMatchesSearch({
+      name: String(row.name ?? ""),
+      email: String(row.email ?? ""),
+      phone: String(row.phone ?? ""),
+    }, search));
+    return c.json({
+      clients: matched.slice(offset, offset + limit),
+      total: matched.length,
+    }, 200);
   }
 
-  const total = await get<{ count: number }>(`SELECT COUNT(*) as count FROM clients c ${where}`, params);
+  const total = await get<{ count: number }>(
+    "SELECT COUNT(*) as count FROM clients c WHERE c.tenant_id = ?",
+    [tenant],
+  );
   const clients = await query<Record<string, unknown>>(
     `SELECT c.*, (SELECT COUNT(*) FROM appointments WHERE client_id = c.id AND tenant_id = c.tenant_id) as appointment_count
-     FROM clients c ${where} ORDER BY c.name ASC LIMIT ? OFFSET ?`,
-    [...params, limit, offset],
+     FROM clients c WHERE c.tenant_id = ? ORDER BY c.name ASC LIMIT ? OFFSET ?`,
+    [tenant, limit, offset],
   );
 
   return c.json({ clients, total: total?.count || 0 }, 200);
@@ -851,9 +887,10 @@ app.openapi(createClient, async (c) => {
   if (!isValidPhoneBR(body.phone || "")) {
     return c.json({ error: "Informe o telefone do cliente com DDD." }, 400);
   }
+  const phone = formatPhoneBR(digitsOnly(body.phone || ""));
   const result = await run(
     "INSERT INTO clients (tenant_id, name, email, phone, notes, nao_receber_whatsapp, assinante_clube) VALUES (?, ?, ?, ?, ?, ?, ?)",
-    [tenantId(c), body.name, body.email || "", body.phone || "", body.notes || "",
+    [tenantId(c), body.name, body.email || "", phone, body.notes || "",
      body.nao_receber_whatsapp ?? 0, body.assinante_clube ?? 0],
   );
   const client = await get<Record<string, unknown>>("SELECT * FROM clients WHERE id = ? AND tenant_id = ?", [result.lastInsertRowid, tenantId(c)]);
@@ -879,10 +916,16 @@ const updateClient = createRoute({
 
 app.openapi(updateClient, async (c) => {
   const { id } = c.req.valid("param");
-  const body = c.req.valid("json");
+  const body = c.req.valid("json") as Record<string, unknown>;
   // Marcar/desmarcar assinante do clube registra a data de início.
   if (body.assinante_clube === 1) {
-    (body as Record<string, unknown>).clube_desde = new Date().toISOString().split("T")[0];
+    body.clube_desde = todayBusiness();
+  }
+  if (typeof body.phone === "string" && body.phone) {
+    if (!isValidPhoneBR(body.phone)) {
+      return c.json({ error: "Informe o telefone do cliente com DDD." }, 400);
+    }
+    body.phone = formatPhoneBR(digitsOnly(body.phone));
   }
   const sets: string[] = [];
   const params: unknown[] = [];

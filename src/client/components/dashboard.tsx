@@ -1,6 +1,6 @@
 import { useEffect, useState } from "preact/hooks";
 import { useApp } from "../context";
-import { api } from "../api";
+import { api, getTenantSlug } from "../api";
 import { formatBRL } from "../../shared/format";
 import { statusLabel } from "@/lib/status-labels";
 import { CalendarDays, Users, Clock, DollarSign, Wallet } from "lucide-preact";
@@ -27,7 +27,7 @@ const ROTULO_FORMA: Record<string, string> = {
 };
 
 export function Dashboard() {
-  const { stats, navigate, calendarAppointments, lembretes } = useApp();
+  const { stats, navigate, calendarAppointments, lembretes, settings } = useApp();
   const [caixa, setCaixa] = useState<CaixaDoDia | null>(null);
 
   useEffect(() => {
@@ -40,6 +40,9 @@ export function Dashboard() {
     .filter((a) => a.scheduled_date === todayStr)
     .sort((a, b) => a.start_time.localeCompare(b.start_time));
 
+  const publicSlug = getTenantSlug() || "default";
+  const publicName = settings?.nome || "sua barbearia";
+
   const statCards = [
     { label: "Agendamentos de hoje", value: stats.today_appointments, icon: CalendarDays, color: "text-emerald-700 bg-emerald-50", onClick: () => navigate("/calendar") },
     { label: "Próximos", value: stats.upcoming_appointments, icon: Clock, color: "text-blue-600 bg-blue-50", onClick: () => navigate("/appointments") },
@@ -51,7 +54,9 @@ export function Dashboard() {
     <div className="space-y-6 p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold tracking-tight">Painel — Hoje</h1>
-        <Button onClick={() => window.open("/loja", "_blank")}>Ver página pública</Button>
+        <Button onClick={() => window.open(`/p/${publicSlug}`, "_blank")} title={publicName}>
+          Ver página pública
+        </Button>
       </div>
 
       {confirmarHoje > 0 && (
