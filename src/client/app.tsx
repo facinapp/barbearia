@@ -16,6 +16,7 @@ import { MessagesView } from "./components/messages-view";
 import { SettingsView } from "./components/settings-view";
 import { LoginView } from "./components/login-view";
 import { ErrorBanner } from "./components/error-banner";
+import { PageSkeleton } from "./components/page-states";
 import { ownerStatus, ownerMe, getOwnerToken, type OwnerStatus } from "./lib/auth";
 import { api, setOwnerToken, setTenantSlug } from "./api";
 
@@ -56,21 +57,13 @@ function Painel() {
       if (appState.selectedAppointment && String(appState.selectedAppointment.id) === id) {
         return <AppointmentDetail />;
       }
-      return (
-        <div className="flex h-full items-center justify-center text-muted-foreground">
-          Abrindo agendamento...
-        </div>
-      );
+      return <PageSkeleton rows={3} />;
     }
     if (view === "clients" && id) {
       if (appState.selectedClient && String(appState.selectedClient.id) === id) {
         return <ClientDetail />;
       }
-      return (
-        <div className="flex h-full items-center justify-center text-muted-foreground">
-          Abrindo cliente...
-        </div>
-      );
+      return <PageSkeleton rows={3} />;
     }
     switch (view) {
       case "calendar": return <CalendarView />;
@@ -90,7 +83,7 @@ function Painel() {
         <Sidebar currentView={view} />
         <main className="min-h-0 min-w-0 flex-1 overflow-auto bg-background">
           {appState.loading ? (
-            <div className="flex h-full items-center justify-center text-muted-foreground">Carregando...</div>
+            <PageSkeleton rows={5} />
           ) : (
             renderMain()
           )}
@@ -153,8 +146,8 @@ export function App() {
 
   if (auth === "checking") {
     return (
-      <div className="flex min-h-dvh items-center justify-center bg-[#faf7f1] text-stone-500">
-        Carregando...
+      <div className="min-h-dvh bg-[#faf7f1]">
+        <PageSkeleton rows={4} className="mx-auto max-w-lg pt-16" />
       </div>
     );
   }

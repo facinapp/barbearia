@@ -66,3 +66,23 @@ export function nowBusinessDate(now: Date = new Date()): Date {
   const p = partsInBusinessTz(now);
   return new Date(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
 }
+
+const WEEKDAYS_PT = [
+  "domingo", "segunda-feira", "terça-feira", "quarta-feira",
+  "quinta-feira", "sexta-feira", "sábado",
+];
+const MONTHS_PT = [
+  "janeiro", "fevereiro", "março", "abril", "maio", "junho",
+  "julho", "agosto", "setembro", "outubro", "novembro", "dezembro",
+];
+
+/**
+ * Data por extenso no fuso da barbearia.
+ * Ex.: "quinta-feira, 10 de dezembro de 2026"
+ */
+export function formatLongDateBusiness(now: Date = new Date()): string {
+  const p = partsInBusinessTz(now);
+  // weekday via calendário civil (meio-dia UTC evita virada de fuso)
+  const weekday = new Date(Date.UTC(p.year, p.month - 1, p.day, 12)).getUTCDay();
+  return `${WEEKDAYS_PT[weekday]}, ${p.day} de ${MONTHS_PT[p.month - 1]} de ${p.year}`;
+}

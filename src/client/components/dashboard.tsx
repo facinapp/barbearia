@@ -2,12 +2,15 @@ import { useEffect, useState } from "preact/hooks";
 import { useApp } from "../context";
 import { api, getTenantSlug } from "../api";
 import { formatBRL } from "../../shared/format";
+import { formatLongDateBusiness } from "../../shared/business-time";
 import { statusLabel } from "@/lib/status-labels";
 import { CalendarDays, Users, Clock, DollarSign, Wallet } from "lucide-preact";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { today } from "@/lib/dates";
+import { EmptyState, StateError } from "./page-states";
+import { friendlyMessage } from "../lib/friendly-message";
 
 interface CaixaDoDia {
   data: string;
@@ -29,9 +32,26 @@ const ROTULO_FORMA: Record<string, string> = {
 export function Dashboard() {
   const { stats, navigate, calendarAppointments, lembretes, settings } = useApp();
   const [caixa, setCaixa] = useState<CaixaDoDia | null>(null);
+  const [caixaLoading, setCaixaLoading] = useState(true);
+  const [caixaError, setCaixaError] = useState<string | null>(null);
+
+  const loadCaixa = () => {
+    setCaixaLoading(true);
+    setCaixaError(null);
+    api<CaixaDoDia>("GET", "/api/caixa-do-dia")
+      .then((data) => {
+        setCaixa(data);
+        setCaixaLoading(false);
+      })
+      .catch((err) => {
+        setCaixa(null);
+        setCaixaError(friendlyMessage(err));
+        setCaixaLoading(false);
+      });
+  };
 
   useEffect(() => {
-    api<CaixaDoDia>("GET", "/api/caixa-do-dia").then(setCaixa).catch(() => setCaixa(null));
+    loadCaixa();
   }, []);
 
   const confirmarHoje = lembretes?.confirmar_hoje.length ?? 0;
@@ -42,6 +62,7 @@ export function Dashboard() {
 
   const publicSlug = getTenantSlug() || "default";
   const publicName = settings?.nome || "sua barbearia";
+  const dataExtenso = formatLongDateBusiness();
 
   const statCards = [
     { label: "Agendamentos de hoje", value: stats.today_appointments, icon: CalendarDays, color: "text-emerald-700 bg-emerald-50", onClick: () => navigate("/calendar") },
@@ -51,10 +72,13 @@ export function Dashboard() {
   ];
 
   return (
-    <div className="space-y-6 p-6">
+    <div className="space-y-6 overflow-x-hidden p-4 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold tracking-tight">Painel — Hoje</h1>
-        <Button onClick={() => window.open(`/p/${publicSlug}`, "_blank")} title={publicName}>
+        <div className="min-w-0">
+          <h1 className="text-2xl font-bold tracking-tight">Painel</h1>
+          <p className="mt-0.5 text-sm capitalize text-muted-foreground">{dataExtenso}</p>
+        </div>
+        <Button className="min-h-12" onClick={() => window.open(`/p/${publicSlug}`, "_blank")} title={publicName}>
           Ver página pública
         </Button>
       </div>
@@ -66,14 +90,22 @@ export function Dashboard() {
               <p className="font-bold text-emerald-800">
                 {confirmarHoje} {confirmarHoje === 1 ? "agendamento" : "agendamentos"} para confirmar hoje no WhatsApp
               </p>
-              <p className="text-sm text-muted-foreground">Toque e o WhatsApp abre no seu celular, com a mensagem pronta — nada é enviado sozinho.</p>
+              <p className="text-sm text-muted-foreground">
+                Toque e o WhatsApp abre no seu celular, com a mensagem pronta. Nada é enviado sozinho.
+              </p>
             </div>
-            <Button className="ml-auto" onClick={() => navigate("/messages")}>Confirmar no WhatsApp</Button>
+            <Button className="ml-auto min-h-12" onClick={() => navigate("/messages")}>Confirmar no WhatsApp</Button>
           </CardContent>
         </Card>
       )}
 
-      {caixa && (
+      {caixaLoading && (
+        <div className="h-28 animate-pulse rounded-2xl bg-muted" aria-busy="true" aria-label="Carregando caixa" />
+      )}
+      {caixaError && !caixaLoading && (
+        <StateError message={caixaError} onRetry={loadCaixa} />
+      )}
+      {caixa && !caixaLoading && (
         <Card className="border-emerald-200 bg-emerald-50/60">
           <CardContent className="flex flex-wrap items-center gap-6 p-5">
             <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-700 text-white">
@@ -85,7 +117,7 @@ export function Dashboard() {
               <div className="text-sm text-muted-foreground">
                 {caixa.quantidade} agendamento{caixa.quantidade === 1 ? "" : "s"} hoje
                 {caixa.proximos.length > 0 && (
-                  <> · próximo às {caixa.proximos[0].start_time} — {caixa.proximos[0].client_name}</>
+                  <> · próximo às {caixa.proximos[0].start_time}: {caixa.proximos[0].client_name}</>
                 )}
               </div>
             </div>
@@ -125,7 +157,7 @@ export function Dashboard() {
         </Card>
       )}
 
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
         {statCards.map((stat) => (
           <Card
             key={stat.label}
@@ -133,11 +165,11 @@ export function Dashboard() {
             onClick={stat.onClick}
           >
             <CardContent className="flex items-center gap-3 p-4">
-              <div className={`flex h-10 w-10 items-center justify-center rounded-lg ${stat.color}`}>
+              <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${stat.color}`}>
                 <stat.icon className="h-5 w-5" />
               </div>
-              <div>
-                <div className="text-xl font-bold">{stat.value}</div>
+              <div className="min-w-0">
+                <div className="truncate text-xl font-bold">{stat.value}</div>
                 <div className="text-xs text-muted-foreground">{stat.label}</div>
               </div>
             </CardContent>
@@ -146,41 +178,52 @@ export function Dashboard() {
       </div>
 
       <Card>
-        <CardHeader className="flex flex-row items-center justify-between pb-3">
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 pb-3">
           <CardTitle className="text-lg">Agenda de hoje</CardTitle>
-          <Button variant="outline" size="sm" onClick={() => navigate("/calendar")}>Ver agenda</Button>
+          <Button variant="outline" onClick={() => navigate("/calendar")}>Ver agenda</Button>
         </CardHeader>
         <CardContent>
           {todayAppointments.length === 0 ? (
-            <p className="py-8 text-center text-sm text-muted-foreground">Nenhum agendamento para hoje</p>
+            <EmptyState
+              title="Nenhum horário marcado para hoje"
+              description="Abra a agenda ou crie um agendamento para preencher o dia."
+              action={
+                <>
+                  <Button variant="outline" onClick={() => navigate("/calendar")}>Abrir agenda</Button>
+                  <Button onClick={() => navigate("/appointments")}>Novo agendamento</Button>
+                </>
+              }
+            />
           ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="w-20">Hora</TableHead>
-                  <TableHead>Cliente</TableHead>
-                  <TableHead className="w-36">Profissional</TableHead>
-                  <TableHead className="w-24 text-right">Valor</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {todayAppointments.map((apt) => (
-                  <TableRow key={apt.id} className="cursor-pointer" onClick={() => navigate(`/appointments/${apt.id}`)}>
-                    <TableCell className="font-medium">{apt.start_time}</TableCell>
-                    <TableCell>{apt.client_name}</TableCell>
-                    <TableCell>
-                      <span className="flex items-center gap-2">
-                        {apt.staff_name && (
-                          <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ backgroundColor: apt.staff_color || "#15803d" }} />
-                        )}
-                        {apt.staff_name || "—"}
-                      </span>
-                    </TableCell>
-                    <TableCell className="text-right">{formatBRL(apt.total_price)}</TableCell>
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="w-20">Hora</TableHead>
+                    <TableHead>Cliente</TableHead>
+                    <TableHead className="w-36">Profissional</TableHead>
+                    <TableHead className="w-24 text-right">Valor</TableHead>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                </TableHeader>
+                <TableBody>
+                  {todayAppointments.map((apt) => (
+                    <TableRow key={apt.id} className="cursor-pointer" onClick={() => navigate(`/appointments/${apt.id}`)}>
+                      <TableCell className="font-medium">{apt.start_time}</TableCell>
+                      <TableCell>{apt.client_name}</TableCell>
+                      <TableCell>
+                        <span className="flex items-center gap-2">
+                          {apt.staff_name && (
+                            <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ backgroundColor: apt.staff_color || "#15803d" }} />
+                          )}
+                          {apt.staff_name || "–"}
+                        </span>
+                      </TableCell>
+                      <TableCell className="text-right">{formatBRL(apt.total_price)}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
           )}
         </CardContent>
       </Card>

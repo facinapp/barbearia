@@ -64,7 +64,7 @@ export function LoginView({ status, onSuccess }: { status: OwnerStatus; onSucces
           </h1>
           <p className="mt-1 text-sm text-stone-500">
             {isSetup
-              ? "É a primeira vez aqui: crie um PIN de 4 a 8 dígitos. Só você vai saber — ele protege o painel, os clientes e o caixa."
+              ? "É a primeira vez aqui: crie um PIN de 4 a 8 dígitos. Só você vai saber. Ele protege o painel, os clientes e o caixa."
               : "Digite o PIN para abrir o painel da barbearia."}
           </p>
         </div>
@@ -112,7 +112,7 @@ export function LoginView({ status, onSuccess }: { status: OwnerStatus; onSucces
         </div>
 
         <p className="mt-4 text-center text-xs text-stone-500">
-          A agenda pública continua aberta para os clientes — o PIN só protege o painel do dono.
+          A agenda pública continua aberta para os clientes. O PIN só protege o painel do dono.
         </p>
       </div>
     </div>

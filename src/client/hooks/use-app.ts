@@ -7,6 +7,7 @@ import type {
   ClientLookup, StaffLookup, Mensagem, Settings, Folga, LembretesFila, RetornoCliente,
 } from "../types";
 import type { AppContextValue } from "../context";
+import { friendlyMessage } from "../lib/friendly-message";
 
 export function useAppState(isAgent: boolean, navigate: (to: string) => void): AppContextValue {
   const [stats, setStats] = useState<Stats>({ appointments: 0, clients: 0, staff: 0, services: 0, products: 0, today_appointments: 0, upcoming_appointments: 0, completed_appointments: 0, revenue: 0, low_stock_products: 0 });
@@ -163,7 +164,7 @@ export function useAppState(isAgent: boolean, navigate: (to: string) => void): A
           fetchRetorno().catch(() => setRetorno([])),
         ]);
       } catch (err) {
-        setError((err as Error).message);
+        setError(friendlyMessage(err));
       } finally {
         setLoading(false);
       }
@@ -171,19 +172,19 @@ export function useAppState(isAgent: boolean, navigate: (to: string) => void): A
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    fetchAppointments(appointmentsPag, appointmentsSearch, appointmentsStatusFilter).catch((err) => setError((err as Error).message));
+    fetchAppointments(appointmentsPag, appointmentsSearch, appointmentsStatusFilter).catch((err) => setError(friendlyMessage(err)));
   }, [appointmentsPag.page, appointmentsSearch, appointmentsStatusFilter]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    fetchCalendar(calendarDate).catch((err) => setError((err as Error).message));
+    fetchCalendar(calendarDate).catch((err) => setError(friendlyMessage(err)));
   }, [calendarDate]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    fetchClients(clientsPag, clientsSearch).catch((err) => setError((err as Error).message));
+    fetchClients(clientsPag, clientsSearch).catch((err) => setError(friendlyMessage(err)));
   }, [clientsPag.page, clientsSearch]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    fetchProducts(productsPag, productsSearch).catch((err) => setError((err as Error).message));
+    fetchProducts(productsPag, productsSearch).catch((err) => setError(friendlyMessage(err)));
   }, [productsPag.page, productsSearch]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Appointments CRUD ──

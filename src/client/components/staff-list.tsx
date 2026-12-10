@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CreateStaff } from "./create-staff";
+import { EmptyState } from "./page-states";
 import { formatBRL } from "../../shared/format";
 
 export function StaffList() {
@@ -12,25 +13,34 @@ export function StaffList() {
   const [showCreate, setShowCreate] = useState(false);
 
   return (
-    <div className="space-y-4 p-4 sm:p-6">
-      <div className="flex items-center justify-between">
+    <div className="space-y-4 overflow-x-hidden p-4 sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold tracking-tight">Profissionais</h1>
-        <Button size="sm" className="min-h-11 sm:min-h-0" onClick={() => setShowCreate(true)}>
+        <Button onClick={() => setShowCreate(true)}>
           <Plus className="mr-1 h-3.5 w-3.5" /> Adicionar profissional
         </Button>
       </div>
       <p className="max-w-2xl text-sm text-muted-foreground">
-        Visitas concluídas e valor de serviços agendados no total. O valor de serviços não é pagamento recebido nem ganho líquido — a comissão é o % de cada profissional sobre o valor concluído.
+        Visitas concluídas e valor de serviços agendados no total. O valor de serviços não é pagamento recebido nem ganho líquido: a comissão é o % de cada profissional sobre o valor concluído.
       </p>
 
       {showCreate && <CreateStaff onClose={() => setShowCreate(false)} />}
 
       <Card>
         <CardContent className="p-0">
+          {staffMembers.length === 0 ? (
+            <EmptyState
+              title="Nenhum profissional cadastrado"
+              description="Cadastre quem atende na barbearia para montar a agenda e calcular comissão."
+              action={
+                <Button onClick={() => setShowCreate(true)}>
+                  <Plus className="mr-1 h-3.5 w-3.5" /> Adicionar profissional
+                </Button>
+              }
+            />
+          ) : (
+          <>
           <div className="divide-y lg:hidden">
-            {staffMembers.length === 0 && (
-              <p className="py-12 text-center text-muted-foreground">Nenhum profissional ainda</p>
-            )}
             {staffMembers.map((s) => (
               <div key={s.id} className="p-4">
                 <div className="flex items-start gap-3">
@@ -55,10 +65,10 @@ export function StaffList() {
                   <div><dt className="text-sm text-muted-foreground">Comissão</dt><dd className="font-semibold tabular-nums">{(s.comissao_percent ?? 0).toString().replace(".", ",")}%</dd></div>
                 </dl>
                 <div className="mt-4 grid grid-cols-2 gap-2">
-                  <Button variant="outline" className="min-h-11" onClick={() => updateStaff(s.id, { active: s.active ? 0 : 1 })}>
+                  <Button variant="outline" onClick={() => updateStaff(s.id, { active: s.active ? 0 : 1 })}>
                     {s.active ? "Desativar" : "Ativar"}
                   </Button>
-                  <Button variant="outline" className="min-h-11 text-destructive hover:text-destructive" onClick={() => deleteStaff(s.id)}>
+                  <Button variant="outline" className="text-destructive hover:text-destructive" onClick={() => deleteStaff(s.id)}>
                     <Trash2 className="mr-1.5 h-3.5 w-3.5" /> Excluir
                   </Button>
                 </div>
@@ -66,7 +76,7 @@ export function StaffList() {
             ))}
           </div>
 
-          <div className="hidden lg:block">
+          <div className="hidden overflow-x-auto lg:block">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -80,9 +90,6 @@ export function StaffList() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {staffMembers.length === 0 && (
-                  <TableRow><TableCell colSpan={7} className="py-12 text-center text-muted-foreground">Nenhum profissional ainda</TableCell></TableRow>
-                )}
                 {staffMembers.map((s) => (
                   <TableRow key={s.id}>
                     <TableCell>
@@ -99,7 +106,7 @@ export function StaffList() {
                         </div>
                       </div>
                     </TableCell>
-                    <TableCell className="text-sm text-muted-foreground">{s.title || "—"}</TableCell>
+                    <TableCell className="text-sm text-muted-foreground">{s.title || "–"}</TableCell>
                     <TableCell className="text-right tabular-nums">{s.appointment_count || 0}</TableCell>
                     <TableCell className="text-right tabular-nums">{s.completed_appointment_count || 0}</TableCell>
                     <TableCell className="text-right font-medium tabular-nums">{formatBRL(s.completed_service_value || 0)}</TableCell>
@@ -109,7 +116,7 @@ export function StaffList() {
                         <Button variant="outline" size="sm" onClick={() => updateStaff(s.id, { active: s.active ? 0 : 1 })}>
                           {s.active ? "Desativar" : "Ativar"}
                         </Button>
-                        <Button aria-label={`Excluir ${s.name}`} variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-destructive" onClick={() => deleteStaff(s.id)}>
+                        <Button aria-label={`Excluir ${s.name}`} variant="ghost" size="icon" className="text-muted-foreground hover:text-destructive" onClick={() => deleteStaff(s.id)}>
                           <Trash2 className="h-3.5 w-3.5" />
                         </Button>
                       </div>
@@ -119,6 +126,8 @@ export function StaffList() {
               </TableBody>
             </Table>
           </div>
+          </>
+          )}
         </CardContent>
       </Card>
     </div>

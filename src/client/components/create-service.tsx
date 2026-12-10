@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { friendlyMessage } from "../lib/friendly-message";
 
 const COLORS = ["#3b82f6", "#10b981", "#f59e0b", "#8b5cf6", "#ec4899", "#ef4444", "#14b8a6", "#6b7280"];
 
@@ -25,7 +26,7 @@ export function CreateService({ onClose }: { onClose: () => void }) {
       await addService({ name: name.trim(), description, duration: parseInt(duration) || 60, price: parseFloat(price) || 0, category, color });
       onClose();
     } catch (err) {
-      setError((err as Error).message);
+      setError(friendlyMessage(err));
     } finally {
       setSaving(false);
     }

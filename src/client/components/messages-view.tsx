@@ -8,6 +8,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { renderMensagem, waMeLink } from "../../shared/mensagens";
 import { isValidPhoneBR, formatISODateBR } from "../../shared/format";
 import { DateInput, TimeInput } from "./date-input";
+import { EmptyState } from "./page-states";
+import { friendlyMessage } from "../lib/friendly-message";
 import type { Mensagem, LembreteItem } from "../types";
 
 function janelaRotulo(item: LembreteItem): string {
@@ -64,7 +66,7 @@ export function MessagesView() {
       setSelecionados([]);
       setModo("todos");
     } catch (err) {
-      setError((err as Error).message);
+      setError(friendlyMessage(err));
     } finally {
       setSaving(false);
     }
@@ -106,7 +108,7 @@ export function MessagesView() {
                   href={link}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex min-h-11 items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
+                  className="inline-flex min-h-12 items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
                   onClick={() => { if (!enviada) void markEnvioEnviado(m.id, e.id); }}
                 >
                   <Send className="h-4 w-4" /> {enviada ? "Enviar novamente" : "Enviar no WhatsApp"}
@@ -129,7 +131,7 @@ export function MessagesView() {
         </h1>
         <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
           Chama seus clientes de volta no WhatsApp. O facin.app não envia sozinho: você toca em Enviar no WhatsApp e o
-          WhatsApp abre no seu celular, com a mensagem pronta — é só enviar. O envio sai do número da barbearia, sem custo.
+          WhatsApp abre no seu celular, com a mensagem pronta. É só enviar. O envio sai do número da barbearia, sem custo.
         </p>
       </div>
 
@@ -139,14 +141,18 @@ export function MessagesView() {
           <div>
             <CardTitle className="flex items-center gap-2"><Clock className="h-5 w-5" /> Confirmar hoje</CardTitle>
             <p className="mt-1 text-xs text-muted-foreground">
-              Agendamentos de hoje esperando confirmação — toque e o WhatsApp abre no seu celular com a mensagem pronta.
+              Agendamentos de hoje esperando confirmação. Toque e o WhatsApp abre no seu celular com a mensagem pronta.
             </p>
           </div>
           <Button variant="outline" size="sm" onClick={() => { void gerarLembretes(); void fetchLembretes(); }}>Atualizar fila</Button>
         </CardHeader>
         <CardContent className="space-y-2">
           {(!lembretes || lembretes.confirmar_hoje.length === 0) && (
-            <p className="text-sm text-muted-foreground">Nada para confirmar hoje.</p>
+            <EmptyState
+              className="py-6"
+              title="Nada para confirmar hoje"
+              description="Quando houver agendamentos do dia esperando confirmação, eles aparecem aqui."
+            />
           )}
           {(lembretes?.confirmar_hoje ?? []).map((item) => (
             <div key={item.id} className="flex flex-wrap items-center gap-2 rounded-md border bg-white p-3">
@@ -160,7 +166,7 @@ export function MessagesView() {
                   href={item.whatsapp_link}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex min-h-11 items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
+                  className="inline-flex min-h-12 items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
                   onClick={() => { void markLembreteEnviado(item.id); }}
                 >
                   <Send className="h-4 w-4" /> Confirmar no WhatsApp
@@ -177,12 +183,16 @@ export function MessagesView() {
         <CardHeader>
           <CardTitle>Lembretes para enviar</CardTitle>
           <p className="mt-1 text-xs text-muted-foreground">
-            Lembretes de 1 dia / 2h antes (conforme as Configurações). Na hora, você toca e envia pelo seu celular — nada sai sozinho.
+            Lembretes de 1 dia / 2h antes (conforme as Configurações). Na hora, você toca e envia pelo seu celular. Nada sai sozinho.
           </p>
         </CardHeader>
         <CardContent className="space-y-2">
           {(!lembretes || lembretes.lembretes.length === 0) && (
-            <p className="text-sm text-muted-foreground">Nenhum lembrete pendente.</p>
+            <EmptyState
+              className="py-6"
+              title="Nenhum lembrete pendente"
+              description="Os lembretes das janelas configuradas aparecem aqui na hora de enviar."
+            />
           )}
           {(lembretes?.lembretes ?? []).map((item) => (
             <div key={item.id} className="flex flex-wrap items-center gap-2 rounded-md border p-3">
@@ -199,7 +209,7 @@ export function MessagesView() {
                   href={item.whatsapp_link}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex min-h-11 items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
+                  className="inline-flex min-h-12 items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
                   onClick={() => { void markLembreteEnviado(item.id); }}
                 >
                   <Send className="h-4 w-4" /> Enviar no WhatsApp
@@ -216,12 +226,16 @@ export function MessagesView() {
         <CardHeader>
           <CardTitle className="flex items-center gap-2"><RotateCcw className="h-5 w-5" /> Hora de voltar</CardTitle>
           <p className="mt-1 text-xs text-muted-foreground">
-            Clientes sem visita há {retornoDias} dias ou mais — chama de volta no WhatsApp.
+            Clientes sem visita há {retornoDias} dias ou mais. Chama de volta no WhatsApp.
           </p>
         </CardHeader>
         <CardContent className="space-y-2">
           {retorno.length === 0 && (
-            <p className="text-sm text-muted-foreground">Ninguém para chamar de volta agora.</p>
+            <EmptyState
+              className="py-6"
+              title="Ninguém para chamar de volta agora"
+              description="Clientes sem visita há bastante tempo entram nesta lista para você chamar no WhatsApp."
+            />
           )}
           {retorno.map((r) => (
             <div key={r.client_id} className="flex flex-wrap items-center gap-2 rounded-md border p-3">
@@ -237,7 +251,7 @@ export function MessagesView() {
                   href={r.whatsapp_link}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex min-h-11 items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
+                  className="inline-flex min-h-12 items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
                 >
                   <Send className="h-4 w-4" /> Chamar no WhatsApp
                 </a>
@@ -260,10 +274,10 @@ export function MessagesView() {
               rows={3}
               value={texto}
               onChange={(e) => setTexto((e.target as HTMLTextAreaElement).value)}
-              placeholder="Oi {nome}, tudo bem? Aqui é da barbearia — faz tempo que você não aparece. Que tal marcar um horário essa semana?"
+              placeholder="Oi {nome}, tudo bem? Aqui é da barbearia. Faz tempo que você não aparece. Que tal marcar um horário essa semana?"
             />
             <p className="text-xs text-muted-foreground">
-              Use {"{nome}"} — vira o primeiro nome de cada cliente. Ex.: “Oi {"{nome}"}, tudo bem?”
+              Use {"{nome}"}. vira o primeiro nome de cada cliente. Ex.: “Oi {"{nome}"}, tudo bem?”
             </p>
           </div>
           <div className="space-y-2">

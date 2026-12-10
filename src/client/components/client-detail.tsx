@@ -9,9 +9,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { StatusBadge } from "./status-badge";
 import { CreateAppointment } from "./create-appointment";
+import { EmptyState } from "./page-states";
 import { formatBRL, formatPhoneBR, isValidPhoneBR } from "../../shared/format";
 import { waMeLink } from "../../shared/mensagens";
-
 export function ClientDetail() {
   const { selectedClient: client, selectedClientAppointments: appointments, navigate, updateClient, deleteClient, setError } = useApp();
   const [editing, setEditing] = useState(false);
@@ -75,11 +75,11 @@ export function ClientDetail() {
                 </div>
                 <div className="space-y-1.5"><Label>E-mail (opcional)</Label><Input value={email} onChange={(e) => setEmail((e.target as HTMLInputElement).value)} /></div>
                 <div className="space-y-1.5"><Label>Observações</Label><Textarea rows={3} value={notes} onChange={(e) => setNotes((e.target as HTMLTextAreaElement).value)} /></div>
-                <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium">
+                <label className="flex min-h-12 cursor-pointer items-center gap-2 text-sm font-medium">
                   <input type="checkbox" checked={naoReceber} onChange={(e) => setNaoReceber((e.target as HTMLInputElement).checked)} className="h-5 w-5 accent-emerald-700" />
                   Não receber WhatsApp (opt-out)
                 </label>
-                <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium">
+                <label className="flex min-h-12 cursor-pointer items-center gap-2 text-sm font-medium">
                   <input type="checkbox" checked={assinante} onChange={(e) => setAssinante((e.target as HTMLInputElement).checked)} className="h-5 w-5 accent-emerald-700" />
                   Assinante do clube
                 </label>
@@ -126,7 +126,13 @@ export function ClientDetail() {
           </CardHeader>
           <CardContent className="p-0">
             <div className="divide-y lg:hidden">
-              {appointments.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">Nenhum agendamento ainda</p>}
+              {appointments.length === 0 && (
+                <EmptyState
+                  title="Nenhum agendamento ainda"
+                  description="Quando este cliente marcar um horário, o histórico aparece aqui."
+                  action={<Button onClick={() => navigate("/appointments")}>Ver agendamentos</Button>}
+                />
+              )}
               {appointments.map((apt) => (
                 <button
                   key={apt.id}
@@ -137,7 +143,7 @@ export function ClientDetail() {
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="text-xs text-muted-foreground">{formatISODateBR(apt.scheduled_date)} às {apt.start_time}</p>
-                      <p className="font-medium">{apt.service_names || "—"}</p>
+                      <p className="font-medium">{apt.service_names || "–"}</p>
                       {apt.latest_note && <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{apt.latest_note}</p>}
                     </div>
                     <StatusBadge status={apt.status} />
@@ -145,7 +151,7 @@ export function ClientDetail() {
                   <div className="mt-3 flex items-center justify-between text-sm">
                     <span className="flex items-center gap-1.5">
                       {apt.staff_name && <span className="inline-block h-2 w-2 rounded-full" style={{ backgroundColor: apt.staff_color || "#7c3aed" }} />}
-                      <span>{apt.staff_name || "—"}</span>
+                      <span>{apt.staff_name || "–"}</span>
                     </span>
                     <span className="font-medium">{formatBRL(apt.total_price)}</span>
                   </div>
@@ -163,20 +169,17 @@ export function ClientDetail() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {appointments.length === 0 && (
-                  <TableRow><TableCell colSpan={4} className="py-8 text-center text-muted-foreground">Nenhum agendamento ainda</TableCell></TableRow>
-                )}
                 {appointments.map((apt) => (
                   <TableRow key={apt.id} className="cursor-pointer" onClick={() => navigate(`/appointments/${apt.id}`)}>
                     <TableCell className="min-w-52">
                       <p className="text-xs text-muted-foreground">{formatISODateBR(apt.scheduled_date)} às {apt.start_time}</p>
-                      <p className="font-medium">{apt.service_names || "—"}</p>
+                      <p className="font-medium">{apt.service_names || "–"}</p>
                       {apt.latest_note && <p className="mt-1 line-clamp-2 max-w-md text-xs text-muted-foreground">{apt.latest_note}</p>}
                     </TableCell>
                     <TableCell>
                       <span className="flex items-center gap-1.5">
                         {apt.staff_name && <span className="inline-block h-2 w-2 rounded-full" style={{ backgroundColor: apt.staff_color || "#7c3aed" }} />}
-                        <span className="text-sm">{apt.staff_name || "—"}</span>
+                        <span className="text-sm">{apt.staff_name || "–"}</span>
                       </span>
                     </TableCell>
                     <TableCell><StatusBadge status={apt.status} /></TableCell>

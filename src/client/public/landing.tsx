@@ -13,6 +13,7 @@
  */
 import { useEffect, useRef, useState } from "preact/hooks";
 import { api, setOwnerToken, setTenantSlug } from "../api";
+import { friendlyMessage } from "../lib/friendly-message";
 import { formatPhoneBR } from "../../shared/format";
 import type { AuthConfig } from "../types";
 
@@ -98,12 +99,12 @@ export function Landing() {
       if (data.precisa_cadastro) {
         setGoogleCadastro({ id_token: idToken, email: data.email ?? "", nome: data.nome ?? "" });
         setNomeBarbearia("");
-        setOk("Conta Google confirmada — só falta o nome da sua barbearia para criar a conta.");
+        setOk("Conta Google confirmada. Só falta o nome da sua barbearia para criar a conta.");
         return;
       }
-      setErro("Não consegui entrar com o Google — tente de novo.");
+      setErro("Não consegui entrar com o Google. Tente de novo.");
     } catch (err) {
-      setErro((err as Error).message);
+      setErro(friendlyMessage(err));
     } finally {
       setCarregando(false);
     }
@@ -120,7 +121,7 @@ export function Landing() {
       });
       await entrarNoPainel(data.token, data.tenant);
     } catch (err) {
-      setErro((err as Error).message);
+      setErro(friendlyMessage(err));
     } finally {
       setCarregando(false);
     }
@@ -157,10 +158,7 @@ export function Landing() {
         }, 1200);
       }
     } catch (err) {
-      const msg = (err as Error).message;
-      setErro(msg === "Failed to fetch" || msg.startsWith("Erro do servidor")
-        ? "Não consegui falar com o servidor. Confira a conexão e tente de novo."
-        : msg);
+      setErro(friendlyMessage(err));
     } finally {
       setCarregando(false);
     }
@@ -186,12 +184,12 @@ export function Landing() {
               Ver uma barbearia
             </a>
           </div>
-          <p className="mt-2 text-xs text-stone-500">Teste grátis — sem cartão. O preço será definido e avisado antes de qualquer cobrança.</p>
+          <p className="mt-2 text-xs text-stone-500">Teste grátis, sem cartão. O preço será definido e avisado antes de qualquer cobrança.</p>
         </header>
 
         <section aria-label="Para quem" className="mt-10 grid gap-3 sm:grid-cols-3">
           {[
-            { t: "Para o dono", d: "Agenda, clientes, caixa do dia e comissões — tudo no celular, sem planilha." },
+            { t: "Para o dono", d: "Agenda, clientes, caixa do dia e comissões: tudo no celular, sem planilha." },
             { t: "Para o cliente", d: "Marca o horário em 3 toques, sem baixar aplicativo e sem cadastro." },
             { t: "Para a barbearia", d: "Lembrete no WhatsApp, sinal via Pix e clube de assinaturas para o cliente voltar." },
           ].map((c) => (
@@ -207,7 +205,7 @@ export function Landing() {
           <ol className="mt-3 space-y-3">
             {[
               "Você cria a conta da sua barbearia e ganha sua página pública (ex.: /p/sua-barbearia).",
-              "O cliente abre a sua página, escolhe o serviço e o horário — e pronto, sem aplicativo.",
+              "O cliente abre a sua página, escolhe o serviço e o horário, e pronto, sem aplicativo.",
               "Você confirma no WhatsApp com 1 toque, recebe o sinal via Pix e fecha o caixa do dia.",
             ].map((passo, i) => (
               <li key={i} className="flex gap-3 text-sm">
@@ -219,7 +217,7 @@ export function Landing() {
         </section>
 
         <section id="criar-conta" aria-label="Entrar ou criar conta" className="mt-6 rounded-[20px] bg-white p-5 shadow-sm">
-          <h2 className="text-lg font-bold">{googleCadastro ? "Quase lá — sua barbearia" : modo === "entrar" ? "Entrar no painel" : "Criar a conta da barbearia"}</h2>
+          <h2 className="text-lg font-bold">{googleCadastro ? "Quase lá: sua barbearia" : modo === "entrar" ? "Entrar no painel" : "Criar a conta da barbearia"}</h2>
           <p className="mt-1 text-sm text-stone-500">
             {googleCadastro
               ? `Conta Google ${googleCadastro.email} confirmada.`
@@ -288,8 +286,8 @@ export function Landing() {
           ) : (
             <div className="space-y-3">
               <div className="flex gap-2">
-                <button onClick={() => { setModo("entrar"); setErro(null); }} className={`min-h-11 flex-1 rounded-full text-sm font-semibold transition-all active:scale-95 ${modo === "entrar" ? "bg-emerald-700 text-white" : "bg-stone-100"}`}>Já tenho conta</button>
-                <button onClick={() => { setModo("criar"); setErro(null); }} className={`min-h-11 flex-1 rounded-full text-sm font-semibold transition-all active:scale-95 ${modo === "criar" ? "bg-emerald-700 text-white" : "bg-stone-100"}`}>Criar conta grátis</button>
+                <button onClick={() => { setModo("entrar"); setErro(null); }} className={`min-h-12 flex-1 rounded-full text-sm font-semibold transition-all active:scale-95 ${modo === "entrar" ? "bg-emerald-700 text-white" : "bg-stone-100"}`}>Já tenho conta</button>
+                <button onClick={() => { setModo("criar"); setErro(null); }} className={`min-h-12 flex-1 rounded-full text-sm font-semibold transition-all active:scale-95 ${modo === "criar" ? "bg-emerald-700 text-white" : "bg-stone-100"}`}>Criar conta grátis</button>
               </div>
               {modo === "criar" && (
                 <>
@@ -341,7 +339,7 @@ export function Landing() {
         </section>
 
         <footer className="mt-8 text-center text-xs text-stone-500">
-          facin.app — feito para barbearias. Sem aplicativo para o cliente, sem complicação para o dono.
+          facin.app, feito para barbearias. Sem aplicativo para o cliente, sem complicação para o dono.
         </footer>
       </div>
     </div>

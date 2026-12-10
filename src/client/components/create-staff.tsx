@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { formatPhoneBR, isValidPhoneBR } from "../../shared/format";
+import { friendlyMessage } from "../lib/friendly-message";
 
 const COLORS = ["#3b82f6", "#10b981", "#f59e0b", "#8b5cf6", "#ec4899", "#ef4444", "#14b8a6", "#f97316"];
 
@@ -31,7 +32,7 @@ export function CreateStaff({ onClose }: { onClose: () => void }) {
       await addStaff({ name: name.trim(), email, phone, title, color, comissao_percent: comissaoNum });
       onClose();
     } catch (err) {
-      setError((err as Error).message);
+      setError(friendlyMessage(err));
     } finally {
       setSaving(false);
     }

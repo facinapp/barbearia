@@ -13,6 +13,7 @@ import { api, setTenantSlug, getTenantSlug } from "../api";
 import { formatBRL, formatPhoneBR } from "../../shared/format";
 import { waMeLink } from "../../shared/mensagens";
 import type { Service, Staff, DiaHorario } from "../types";
+import { friendlyMessage } from "../lib/friendly-message";
 
 interface Loja {
   nome: string;
@@ -61,7 +62,7 @@ export function Vitrine() {
         setServices(svcs.services);
         setStaff(stf.staff);
       } catch (err) {
-        setErro((err as Error).message);
+        setErro(friendlyMessage(err));
       } finally {
         setLoading(false);
       }
@@ -143,7 +144,7 @@ export function Vitrine() {
             <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-stone-500">Quem atende</h2>
             <div className="flex flex-wrap gap-2">
               {staff.map((s) => (
-                <span key={s.id} className="flex min-h-11 items-center gap-2 rounded-full bg-white px-4 text-sm font-medium shadow-sm">
+                <span key={s.id} className="flex min-h-12 items-center gap-2 rounded-full bg-white px-4 text-sm font-medium shadow-sm">
                   <span className="flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold text-white" style={{ backgroundColor: s.color || "#15803d" }}>
                     {s.name.slice(0, 1)}
                   </span>

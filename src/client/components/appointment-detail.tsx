@@ -12,6 +12,7 @@ import { conflictsFrom, conflictSentence } from "@/lib/conflicts";
 import { formatBRL, formatISODateBR, formatPhoneBR } from "../../shared/format";
 import { confirmacaoDonoMessage, waMeLink } from "../../shared/mensagens";
 import { FORMAS_PAGAMENTO } from "../types";
+import { friendlyMessage } from "../lib/friendly-message";
 
 const ROTULO_FORMA: Record<string, string> = {
   pix: "Pix",
@@ -94,7 +95,7 @@ export function AppointmentDetail() {
     try {
       await confirmarSinal(apt.id);
     } catch (err) {
-      setError((err as Error).message);
+      setError(friendlyMessage(err));
     }
   };
 
@@ -109,7 +110,7 @@ export function AppointmentDetail() {
       setVendaProdutoId("");
       setVendaQuantidade(1);
     } catch (err) {
-      setError((err as Error).message);
+      setError(friendlyMessage(err));
     }
   };
 
@@ -205,7 +206,7 @@ export function AppointmentDetail() {
                       <button
                         key={f.valor}
                         onClick={() => setFormaPagamento(f.valor)}
-                        className={`min-h-11 rounded-full px-4 text-sm font-medium transition-all active:scale-95 ${
+                        className={`min-h-12 rounded-full px-4 text-sm font-medium transition-all active:scale-95 ${
                           formaPagamento === f.valor ? "bg-emerald-700 text-white shadow-md" : "bg-white shadow-sm"
                         }`}
                       >
@@ -236,7 +237,7 @@ export function AppointmentDetail() {
             </CardHeader>
             <CardContent className="space-y-3">
               <p className="text-sm text-muted-foreground">
-                O facin.app não envia sozinho — toque e o WhatsApp abre no seu celular, com a mensagem pronta.
+                O facin.app não envia sozinho: toque e o WhatsApp abre no seu celular, com a mensagem pronta.
               </p>
               <p className="rounded-md border bg-muted/30 p-2.5 text-sm">“{confirmacaoTexto}”</p>
               {confirmacaoLink ? (
@@ -244,7 +245,7 @@ export function AppointmentDetail() {
                   href={confirmacaoLink}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex min-h-11 items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
+                  className="inline-flex min-h-12 items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
                   onClick={() => { if (confirmacaoPendente) void markLembreteEnviado(confirmacaoPendente.id); }}
                 >
                   <Send className="h-4 w-4" /> Confirmar no WhatsApp
@@ -278,7 +279,7 @@ export function AppointmentDetail() {
           )}
           {apt.clube_cortesia === 1 && (
             <p className="rounded-2xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-sm text-emerald-800">
-              Atendimento coberto pelo clube do cliente — valor 0 (cortesia).
+              Atendimento coberto pelo clube do cliente: valor 0 (cortesia).
             </p>
           )}
 
@@ -312,7 +313,7 @@ export function AppointmentDetail() {
                 >
                   <option value="">Escolher produto</option>
                   {products.map((p) => (
-                    <option key={p.id} value={p.id}>{p.name} — {formatBRL(p.price)} (estoque: {p.stock})</option>
+                    <option key={p.id} value={p.id}>{p.name}: {formatBRL(p.price)} (estoque: {p.stock})</option>
                   ))}
                 </select>
                 <div className="flex gap-2">
@@ -333,7 +334,7 @@ export function AppointmentDetail() {
                   </select>
                   <Button onClick={handleVender}>Vender</Button>
                 </div>
-                <p className="text-xs text-muted-foreground">A venda baixa o estoque na hora — acima do estoque, é recusada.</p>
+                <p className="text-xs text-muted-foreground">A venda baixa o estoque na hora. Acima do estoque, é recusada.</p>
               </div>
             </CardContent>
           </Card>
