@@ -40,7 +40,12 @@ export function LoginView({ status, onSuccess }: { status: OwnerStatus; onSucces
       }
       onSuccess();
     } catch (err) {
-      setError((err as Error).message);
+      const msg = (err as Error).message;
+      setError(
+        !msg || msg === "Failed to fetch" || msg.startsWith("NetworkError") || msg.startsWith("Erro do servidor")
+          ? "Não consegui salvar o PIN agora. Confira a conexão e toque de novo para tentar."
+          : msg,
+      );
     } finally {
       setSaving(false);
     }

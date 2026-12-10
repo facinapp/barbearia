@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   formatDateBR, parseDateBR, formatISODateBR, formatTimeBR, isValidTimeBR,
+  foldAccents, clientMatchesSearch, formatPhoneBR,
 } from "./format.ts";
 
 test("datas: máscara DD/MM/AAAA, parcial enquanto digita", () => {
@@ -52,4 +53,16 @@ test("horas: máscara HH:MM em 24h, sem AM/PM", () => {
   assert.equal(isValidTimeBR("10:30 AM"), false);
   assert.equal(isValidTimeBR("10"), false);
   assert.equal(isValidTimeBR(""), false);
+});
+
+test("busca: sem acento, trecho do nome e trecho do telefone", () => {
+  assert.equal(foldAccents("José Antônio"), "jose antonio");
+  const cliente = { name: "José Antônio", email: "jose@ex.com", phone: "(11) 98765-4321" };
+  assert.equal(clientMatchesSearch(cliente, "jose"), true);
+  assert.equal(clientMatchesSearch(cliente, "Antônio"), true);
+  assert.equal(clientMatchesSearch(cliente, "antonio"), true);
+  assert.equal(clientMatchesSearch(cliente, "8765"), true);
+  assert.equal(clientMatchesSearch(cliente, "98765"), true);
+  assert.equal(clientMatchesSearch(cliente, "maria"), false);
+  assert.equal(formatPhoneBR("11987654321"), "(11) 98765-4321");
 });

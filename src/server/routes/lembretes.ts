@@ -23,6 +23,7 @@ import {
   listarFila, gerarFilaParaAgendamento, carregarAgendamentoFila,
   marcarFilaEnviada, janelaVencida,
 } from "../lib/lembretes.js";
+import { todayBusiness, nowBusinessDate } from "../../shared/business-time.ts";
 
 const ErrorSchema = z.object({ error: z.string() }).openapi("LembretesError");
 
@@ -63,9 +64,9 @@ export function registerLembretesRoutes(app: any): void {
     const tenant = tenantId(c);
     const denied = await requireOwner(c, tenant);
     if (denied) return denied;
-    const agora = new Date();
+    const agora = nowBusinessDate();
     const fila = await listarFila(tenant);
-    const hoje = `${agora.getFullYear()}-${String(agora.getMonth() + 1).padStart(2, "0")}-${String(agora.getDate()).padStart(2, "0")}`;
+    const hoje = todayBusiness();
     const comVencido = fila.map((f) => ({ ...f, vencido: f.status === "pendente" && janelaVencida(f.enviar_apos, agora) }));
     return c.json({
       whatsapp_manual: true,
@@ -90,8 +91,7 @@ export function registerLembretesRoutes(app: any): void {
     if (denied) return denied;
     const settings = await getSettings(tenant);
     const shopName = settings.nome || "Barbearia";
-    const hoje = new Date();
-    const hojeISO = `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, "0")}-${String(hoje.getDate()).padStart(2, "0")}`;
+    const hojeISO = todayBusiness();
     const proximos = await query<{ id: number }>(
       `SELECT id FROM appointments WHERE tenant_id = ? AND status IN ('booked', 'confirmed') AND scheduled_date >= ?`,
       [tenant, hojeISO],

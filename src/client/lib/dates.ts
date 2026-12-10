@@ -1,42 +1,42 @@
 /**
- * Local calendar-date helpers.
+ * Datas do calendário da barbearia — sempre America/Sao_Paulo.
  *
- * Dates in this app are bare `YYYY-MM-DD` strings meaning "a day at the salon" —
- * no time, no zone. `Date#toISOString()` formats the *UTC* instant, so building
- * one of these strings from it shifts the day for anyone whose local date
- * differs from the UTC date, which is most of the world for part of every day.
- * Everything here stays on the local calendar instead.
+ * Datas neste app são `YYYY-MM-DD` sem hora. Antes misturavam UTC
+ * (Date#toISOString) e o fuso do navegador; agora tudo passa pelo
+ * relógio único do negócio em `shared/business-time`.
  */
+import {
+  shiftBusinessDate,
+  todayBusiness,
+} from "../../shared/business-time.ts";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
-/** `YYYY-MM-DD` for a Date, read off its local calendar fields. */
+/** `YYYY-MM-DD` a partir de um Date, no fuso do negócio. */
 export function formatDate(d: Date): string {
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  return todayBusiness(d);
 }
 
-/** The day the user is currently living in, as `YYYY-MM-DD`. */
+/** O dia de hoje na barbearia (`America/Sao_Paulo`). */
 export function today(now: Date = new Date()): string {
-  return formatDate(now);
+  return todayBusiness(now);
 }
 
 /**
- * Parse `YYYY-MM-DD` into a local Date.
- *
- * Anchored at noon rather than midnight. A few zones move the clock at 00:00
- * (Santiago, Havana), so on those nights local midnight is a time that does not
- * exist and the Date silently lands on 01:00. Day arithmetic still works from
- * there, but it leaves an hour of margin against a boundary instead of twelve;
- * noon costs nothing and keeps every case far away from one.
+ * Parse `YYYY-MM-DD` em Date local ancorado ao meio-dia.
+ * Só para aritmética de UI (rótulos); a fonte de "hoje" é `today()`.
  */
 export function parseDate(date: string): Date {
   const [y, m, d] = date.split("-").map(Number);
   return new Date(y, m - 1, d, 12);
 }
 
-/** Move a `YYYY-MM-DD` by whole days, staying on the local calendar. */
+/** Move um `YYYY-MM-DD` por dias civis. */
 export function shiftDate(date: string, days: number): string {
-  const d = parseDate(date);
-  d.setDate(d.getDate() + days);
-  return formatDate(d);
+  return shiftBusinessDate(date, days);
+}
+
+/** Formata um Date local como `YYYY-MM-DD` pelos campos locais (legado de testes). */
+export function formatLocalCalendarDate(d: Date): string {
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }

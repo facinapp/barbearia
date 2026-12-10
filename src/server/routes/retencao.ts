@@ -21,13 +21,13 @@ import { requireOwner } from "../lib/auth.js";
 import { getSettings } from "../lib/settings.js";
 import { listarRetorno, clubeStatus, mesDe, arredondarCentavos } from "../lib/retencao.js";
 import { retornoMessage, waMeLink } from "../../shared/mensagens.ts";
+import { todayBusiness } from "../../shared/business-time.ts";
 
 const ErrorSchema = z.object({ error: z.string() }).openapi("RetencaoError");
 const FORMAS = ["pix", "dinheiro", "cartao"] as const;
 
 function hojeISO(): string {
-  const n = new Date();
-  return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-${String(n.getDate()).padStart(2, "0")}`;
+  return todayBusiness();
 }
 
 export function registerRetencaoRoutes(app: any): void {

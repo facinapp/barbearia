@@ -132,7 +132,7 @@ test("agendar: cria agendamento com preço do serviço, sem Pix/WhatsApp sem con
   assert.equal(row?.tenant_id, "default");
   const client = db.prepare("SELECT name, phone FROM clients WHERE id = ?").get(row?.client_id);
   assert.equal(client?.name, "Carlos Silva");
-  assert.equal(client?.phone, "11999999999");
+  assert.equal(client?.phone, "(11) 99999-9999");
 });
 
 test("agendar: conflito no mesmo horário dá 409 e horário livre passa", async (t) => {
@@ -194,7 +194,8 @@ test("tenant: agendamento com header de outro tenant não aparece no default", a
 
 test("caixa do dia: soma só o concluído de hoje e lista os próximos 3", async (t) => {
   const { call } = await setup(t);
-  const today = new Date().toISOString().split("T")[0];
+  const { todayBusiness } = await import("../shared/business-time.ts");
+  const today = todayBusiness();
   // Criado pela rota do dono (a rota pública respeita antecedência
   // mínima e expediente — agendar "hoje" à noite sempre daria 400).
   const created = await call("POST", "/api/appointments", {

@@ -42,6 +42,7 @@ export function Landing() {
   const [erro, setErro] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(false);
+  const [sucessoCadastro, setSucessoCadastro] = useState<{ tenant: string; nome: string } | null>(null);
   const [googleCadastro, setGoogleCadastro] = useState<{ id_token: string; email: string; nome: string } | null>(null);
   const googleBtnRef = useRef<HTMLDivElement>(null);
 
@@ -132,6 +133,7 @@ export function Landing() {
     }
     setCarregando(true);
     setErro(null);
+    setOk(null);
     try {
       if (modo === "entrar") {
         const data = await api<{ token: string; tenant: string }>("POST", "/api/auth/login", { email, senha });
@@ -146,10 +148,19 @@ export function Landing() {
           nome_barbearia: nomeBarbearia.trim(), nome_dono: nomeDono.trim(),
           email, senha, whatsapp,
         });
-        await entrarNoPainel(data.token, data.tenant);
+        setOwnerToken(data.token);
+        setTenantSlug(data.tenant);
+        setSucessoCadastro({ tenant: data.tenant, nome: nomeBarbearia.trim() });
+        setOk(`Conta criada! Sua página pública é /p/${data.tenant}. Abrindo o painel...`);
+        window.setTimeout(() => {
+          window.location.href = `/painel?tenant=${data.tenant}`;
+        }, 1200);
       }
     } catch (err) {
-      setErro((err as Error).message);
+      const msg = (err as Error).message;
+      setErro(msg === "Failed to fetch" || msg.startsWith("Erro do servidor")
+        ? "Não consegui falar com o servidor. Confira a conexão e tente de novo."
+        : msg);
     } finally {
       setCarregando(false);
     }
@@ -212,7 +223,7 @@ export function Landing() {
           <p className="mt-1 text-sm text-stone-500">
             {googleCadastro
               ? `Conta Google ${googleCadastro.email} confirmada.`
-              : "O dono entra com Google ou com e-mail e senha. O login por PIN continua valendo para a barbearia piloto."}
+              : "Entre com e-mail e senha para abrir o painel da sua barbearia."}
           </p>
 
           {erro && (
@@ -222,29 +233,39 @@ export function Landing() {
             <div role="status" className="mt-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{ok}</div>
           )}
 
-          {config?.access_enabled ? (
+          {config?.access_enabled && (
             <a href="/painel" className="mt-4 flex min-h-14 items-center justify-center gap-2 rounded-2xl bg-white text-base font-bold shadow-sm ring-1 ring-stone-200 transition-all active:scale-[0.97]">
               Entrar com Google
             </a>
-          ) : (
-            <p className="mt-4 rounded-2xl bg-stone-100 px-4 py-3 text-sm text-stone-600">
-              O login com Google via Cloudflare Access ainda não foi ligado — o dono do app precisa habilitar o Access no painel da Cloudflare. Enquanto isso, entre com Google pelo botão abaixo ou crie a conta com e-mail e senha.
-            </p>
           )}
 
-          {config?.google_enabled ? (
+          {config?.google_enabled && (
             <div ref={googleBtnRef} className="mt-3 flex justify-center" />
-          ) : (
-            <p className="mt-3 rounded-2xl bg-stone-100 px-4 py-3 text-sm text-stone-600">
-              O botão "Entrar com Google" está desligado — falta configurar o Client ID do Google no Worker. O cadastro com e-mail e senha funciona normalmente.
-            </p>
           )}
 
           <div className="my-4 flex items-center gap-3 text-xs text-stone-400">
-            <span className="h-px flex-1 bg-stone-200" /> ou com e-mail e senha <span className="h-px flex-1 bg-stone-200" />
+            <span className="h-px flex-1 bg-stone-200" />
+            {(config?.access_enabled || config?.google_enabled) ? "ou com e-mail e senha" : "Entre com e-mail e senha"}
+            <span className="h-px flex-1 bg-stone-200" />
           </div>
 
-          {googleCadastro ? (
+          {sucessoCadastro ? (
+            <div className="mt-4 space-y-3 text-center">
+              <p className="text-base font-semibold text-emerald-800">Barbearia pronta</p>
+              <p className="text-sm text-stone-600">
+                {sucessoCadastro.nome} · página pública{" "}
+                <a className="font-medium text-emerald-700 underline" href={`/p/${sucessoCadastro.tenant}`}>
+                  /p/{sucessoCadastro.tenant}
+                </a>
+              </p>
+              <a
+                href={`/painel?tenant=${sucessoCadastro.tenant}`}
+                className="flex min-h-14 items-center justify-center rounded-2xl bg-emerald-700 text-lg font-bold text-white shadow-md"
+              >
+                Ir para o painel
+              </a>
+            </div>
+          ) : googleCadastro ? (
             <div className="space-y-3">
               <label className="block text-sm font-semibold" htmlFor="lg-nome-barbearia">Nome da barbearia</label>
               <input

@@ -80,3 +80,29 @@ export function isValidTimeBR(value: string): boolean {
 export function formatBRL(value: number): string {
   return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(value ?? 0);
 }
+
+/** Remove acentos e baixa caixa — busca de clientes e slugs. */
+export function foldAccents(value: string): string {
+  return (value ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
+
+/**
+ * Cliente bate com a busca? Nome (sem acento, trecho), e-mail (trecho) ou
+ * telefone (só dígitos, trecho). Vazio encontra todo mundo.
+ */
+export function clientMatchesSearch(
+  client: { name?: string | null; email?: string | null; phone?: string | null },
+  search: string,
+): boolean {
+  const raw = (search ?? "").trim();
+  if (!raw) return true;
+  const folded = foldAccents(raw);
+  const phoneDigits = digitsOnly(raw);
+  if (foldAccents(client.name ?? "").includes(folded)) return true;
+  if (foldAccents(client.email ?? "").includes(folded)) return true;
+  if (phoneDigits.length > 0 && digitsOnly(client.phone ?? "").includes(phoneDigits)) return true;
+  return false;
+}
