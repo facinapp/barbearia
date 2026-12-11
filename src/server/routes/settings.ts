@@ -20,6 +20,7 @@ import {
   type Settings,
 } from "../lib/settings.js";
 import { digitsOnly } from "../../shared/format.ts";
+import { estadoDoPlano } from "../lib/plano.js";
 
 const ErrorSchema = z.object({ error: z.string() }).openapi("SettingsError");
 
@@ -228,6 +229,8 @@ export function registerSettingsRoutes(app: any): void {
           sinal_tipo: z.string(), sinal_valor: z.number(),
           clube_ativo: z.boolean(), clube_nome: z.string(),
           clube_preco: z.number(), clube_cortes_mes: z.number().int(),
+          marca_facin: z.boolean().openapi({ description: "Mostra a linha \"Agendamento feito com o facin\" (plano grátis)." }),
+          agenda_online_pausada: z.boolean().openapi({ description: "Novos agendamentos online pausados pelo limite do plano." }),
         }),
       }) } } },
     },
@@ -237,6 +240,8 @@ export function registerSettingsRoutes(app: any): void {
     const settings = await getSettings(tenant);
     const nome = settings.nome || (c.env?.FACIN_SHOP_NAME as string) || "Barbearia";
     const whatsapp = settings.whatsapp || digitsOnly((c.env?.FACIN_WHATSAPP as string) || "");
+    // Só dois sinais públicos do plano, do próprio tenant: nada de uso ou teto.
+    const plano = await estadoDoPlano(tenant);
     return c.json({
       loja: {
         nome, whatsapp, endereco: settings.endereco,
@@ -246,6 +251,8 @@ export function registerSettingsRoutes(app: any): void {
         sinal_tipo: settings.sinal_tipo, sinal_valor: settings.sinal_valor,
         clube_ativo: settings.clube_ativo, clube_nome: settings.clube_nome,
         clube_preco: settings.clube_preco, clube_cortes_mes: settings.clube_cortes_mes,
+        marca_facin: !plano.recursos.sem_marca_facin,
+        agenda_online_pausada: !plano.pode_criar_agendamento,
       },
     }, 200);
   });

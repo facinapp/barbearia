@@ -35,6 +35,7 @@ import {
   getSettings, horarioDoDia, isFolga, folgasDoProfissional, type Settings,
 } from "../lib/settings.js";
 import { calcularSinal, clubeStatus, mesDe } from "../lib/retencao.js";
+import { estadoDoPlano, MENSAGENS_PLANO } from "../lib/plano.js";
 import {
   gerarFilaParaAgendamento, carregarAgendamentoFila,
   limparFilaPendente, cancelarFilaPendente,
@@ -327,6 +328,7 @@ export function registerPublicRoutes(app: any): void {
         clube_cortesia: z.boolean(),
       }) } } },
       400: { description: "Dados inválidos", content: { "application/json": { schema: ErrorSchema } } },
+      402: { description: "Agenda online pausada pelo limite do plano grátis", content: { "application/json": { schema: z.object({ error: z.string(), codigo: z.string() }) } } },
       404: { description: "Serviço ou profissional não encontrado", content: { "application/json": { schema: ErrorSchema } } },
       409: { description: "Horário ocupado", content: { "application/json": { schema: z.object({ error: z.string(), conflicts: z.array(z.object({ kind: z.enum(["appointment", "blocked"]), start_time: z.string(), end_time: z.string(), label: z.string() })) }) } } },
     },
@@ -334,6 +336,10 @@ export function registerPublicRoutes(app: any): void {
   app.openapi(book, async (c: any) => {
     const body = c.req.valid("json");
     const tenant = tenantId(c);
+    const plano = await estadoDoPlano(tenant);
+    if (!plano.pode_criar_agendamento) {
+      return c.json({ error: MENSAGENS_PLANO.publicoPausado, codigo: "agenda_pausada" }, 402);
+    }
     const settings = await getSettings(tenant);
     if (!isValidPhoneBR(body.telefone)) {
       return c.json({ error: "Telefone inválido — use DDD + número, ex.: (11) 99999-9999." }, 400);

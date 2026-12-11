@@ -392,6 +392,7 @@ export function registerAuthRoutes(app: any): void {
       "appointment_notes", "blocked_slots", "products", "mensagens_agendadas",
       "mensagem_envios", "folgas_profissional", "lembretes_fila",
       "vendas_produtos", "clube_pagamentos", "tenant_contas",
+      "tenant_plano", "uso_mensal",
     ];
     for (const t of tabelas) {
       await run(`UPDATE ${t} SET tenant_id = ? WHERE tenant_id = ?`, [novo, tenant]);
