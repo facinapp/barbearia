@@ -18,6 +18,8 @@ import { registerMensagensRoutes } from "./routes/mensagens.js";
 import { requireOwner } from "./lib/auth.js";
 import { cancelarFilaPendente, gerarFilaParaAgendamento, carregarAgendamentoFila } from "./lib/lembretes.js";
 import { getSettings } from "./lib/settings.js";
+import { estadoDoPlano, registrarConclusao, MENSAGENS_PLANO } from "./lib/plano.js";
+import { registerPlanoRoutes } from "./routes/plano.js";
 
 type Env = { Bindings: { DB: D1Database } };
 
@@ -50,7 +52,9 @@ app.use("*", async (c: any, next: () => Promise<void>) => {
     path === "/api/owner/login" ||
     path === "/api/owner/setup" ||
     path === "/api/owner/status" ||
-    path === "/api/openapi.json";
+    path === "/api/openapi.json" ||
+    // Ativação manual do plano: protegida pelo segredo do suporte, não pelo PIN.
+    path.startsWith("/api/suporte/");
   if (aberto) { await next(); return; }
   const denied = await requireOwner(c, tenantId(c));
   if (denied) return denied;
@@ -67,11 +71,13 @@ registerMensagensRoutes(app);
 registerLembretesRoutes(app);
 registerRetencaoRoutes(app);
 registerAuthRoutes(app);
+registerPlanoRoutes(app);
 
 // ── Shared Schemas ─────────────────────────────────────────────────
 
 const ErrorSchema = z.object({ error: z.string() }).openapi("Error");
 const OkSchema = z.object({ ok: z.boolean() }).openapi("Ok");
+const PlanoLimiteSchema = z.object({ error: z.string(), codigo: z.string() }).openapi("PlanoLimite");
 
 const ConflictSchema = z.object({
   error: z.string(),
@@ -511,12 +517,17 @@ const createAppointment = createRoute({
   responses: {
     201: { description: "Created", content: { "application/json": { schema: z.object({ appointment: AppointmentSchema }) } } },
     400: { description: "Invalid times", content: { "application/json": { schema: ErrorSchema } } },
+    402: { description: "Novos agendamentos pausados pelo limite do plano grátis", content: { "application/json": { schema: PlanoLimiteSchema } } },
     409: { description: "Staff member is already busy", content: { "application/json": { schema: ConflictSchema } } },
   },
 });
 
 app.openapi(createAppointment, async (c) => {
   const body = c.req.valid("json");
+  const plano = await estadoDoPlano(tenantId(c));
+  if (!plano.pode_criar_agendamento) {
+    return c.json({ error: MENSAGENS_PLANO.painelPausado, codigo: "limite_do_plano" }, 402);
+  }
   const identifier = await nextAppointmentIdentifier(tenantId(c));
   const startTime = body.start_time ?? "09:00";
 
@@ -694,6 +705,10 @@ app.openapi(updateAppointment, async (c) => {
   }
   sets.push("updated_at = datetime('now')");
   await run(`UPDATE appointments SET ${sets.join(", ")} WHERE id = ? AND tenant_id = ?`, [...params, id, tenantId(c)]);
+  // Uso do plano: conta na conclusão, uma vez por agendamento.
+  if (completing && existing.status !== "completed") {
+    await registrarConclusao(tenantId(c), Number(id));
+  }
   // Cancelar pelo painel também cancela a fila de WhatsApp do agendamento.
   if (status === "cancelled") {
     await cancelarFilaPendente(tenantId(c), Number(id));

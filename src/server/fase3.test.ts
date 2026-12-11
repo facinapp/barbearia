@@ -199,6 +199,11 @@ test("vendas: baixa o estoque, soma no caixa e recusa acima do estoque", async (
   });
   assert.equal(criado.status, 201);
   const id = criado.body.appointment.id;
+  // Venda de produtos é recurso do plano pago: no grátis, recusa sem mexer no estoque.
+  const gratis = await call("POST", `/api/appointments/${id}/vendas`, { produto_id: 1, quantidade: 1, forma_pagamento: "pix" });
+  assert.equal(gratis.status, 402);
+  assert.equal(gratis.body.codigo, "recurso_do_plano_pago");
+  db.prepare("INSERT INTO tenant_plano (tenant_id, plano, origem) VALUES ('default', 'pago', 'manual')").run();
   // Pomada: estoque 25, R$ 29,90.
   const venda = await call("POST", `/api/appointments/${id}/vendas`, { produto_id: 1, quantidade: 2, forma_pagamento: "dinheiro" });
   assert.equal(venda.status, 201, JSON.stringify(venda.body));

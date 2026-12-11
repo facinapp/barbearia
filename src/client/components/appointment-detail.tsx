@@ -13,6 +13,7 @@ import { formatBRL, formatISODateBR, formatPhoneBR } from "../../shared/format";
 import { confirmacaoDonoMessage, waMeLink } from "../../shared/mensagens";
 import { FORMAS_PAGAMENTO } from "../types";
 import { friendlyMessage } from "../lib/friendly-message";
+import { RecursoPagoAviso } from "./plano-view";
 
 const ROTULO_FORMA: Record<string, string> = {
   pix: "Pix",
@@ -25,8 +26,9 @@ export function AppointmentDetail() {
     selectedAppointment: apt, navigate, updateAppointment, deleteAppointment,
     addAppointmentNote, deleteAppointmentNote, staffLookup, setError,
     settings, products, confirmarSinal, venderProduto,
-    lembretes, markLembreteEnviado,
+    lembretes, markLembreteEnviado, plano,
   } = useApp();
+  const vendaLiberada = plano?.recursos.venda_produtos === true;
   const [noteText, setNoteText] = useState("");
   const [rescheduling, setRescheduling] = useState(false);
   // Concluir pede a forma de pagamento antes de salvar — sem ela não há caixa.
@@ -304,6 +306,14 @@ export function AppointmentDetail() {
                   </p>
                 </div>
               )}
+              {!vendaLiberada ? (
+                <div className="border-t pt-3">
+                  <RecursoPagoAviso
+                    titulo="Venda de produtos faz parte do plano pago"
+                    descricao="Registre pomada, óleo e outros itens no atendimento, com baixa automática do estoque."
+                  />
+                </div>
+              ) : (
               <div className="space-y-2 border-t pt-3">
                 <Label className="text-xs text-muted-foreground">Vender produto neste atendimento</Label>
                 <select
@@ -336,6 +346,7 @@ export function AppointmentDetail() {
                 </div>
                 <p className="text-xs text-muted-foreground">A venda baixa o estoque na hora. Acima do estoque, é recusada.</p>
               </div>
+              )}
             </CardContent>
           </Card>
 

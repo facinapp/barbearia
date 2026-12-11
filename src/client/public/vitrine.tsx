@@ -14,6 +14,7 @@ import { formatBRL, formatPhoneBR } from "../../shared/format";
 import { waMeLink } from "../../shared/mensagens";
 import type { Service, Staff, DiaHorario } from "../types";
 import { friendlyMessage } from "../lib/friendly-message";
+import { AgendaPausada, MarcaFacin } from "./marca-facin";
 
 interface Loja {
   nome: string;
@@ -28,6 +29,8 @@ interface Loja {
   clube_nome: string;
   clube_preco: number;
   clube_cortes_mes: number;
+  marca_facin?: boolean;
+  agenda_online_pausada?: boolean;
 }
 
 const DIAS = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
@@ -99,12 +102,14 @@ export function Vitrine() {
   const whatsappLink = loja.whatsapp
     ? waMeLink(loja.whatsapp, `Olá! Vim pela página da ${loja.nome} e queria marcar um horário.`)
     : "";
+  const marca = loja.marca_facin !== false;
+  const pausada = loja.agenda_online_pausada === true;
 
   return (
     <div className="min-h-dvh bg-[#faf7f1] text-stone-900">
       <div className="mx-auto max-w-md px-4 pb-16 pt-8">
         <header className="mb-6 text-center">
-          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-700">facin.app</p>
+          {marca && <p className="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-700">facin.app</p>}
           <h1 className="mt-1 text-3xl font-extrabold tracking-tight">{loja.nome}</h1>
           {loja.endereco && <p className="mt-1 text-sm text-stone-500">{loja.endereco}</p>}
           {loja.whatsapp && (
@@ -112,12 +117,14 @@ export function Vitrine() {
           )}
         </header>
 
-        <a
-          href={`/agendar?tenant=${slug}`}
-          className="mb-6 flex min-h-14 items-center justify-center rounded-2xl bg-emerald-700 text-lg font-bold text-white shadow-md transition-all active:scale-[0.97]"
-        >
-          Agendar horário
-        </a>
+        {pausada ? <AgendaPausada temWhatsapp={!!whatsappLink} /> : (
+          <a
+            href={`/agendar?tenant=${slug}`}
+            className="mb-6 flex min-h-14 items-center justify-center rounded-2xl bg-emerald-700 text-lg font-bold text-white shadow-md transition-all active:scale-[0.97]"
+          >
+            Agendar horário
+          </a>
+        )}
 
         {services.length > 0 && (
           <section aria-label="Serviços" className="mb-6">
@@ -197,16 +204,23 @@ export function Vitrine() {
             Falar no WhatsApp
           </a>
         )}
-        <a
-          href={`/agendar?tenant=${slug}`}
-          className="mb-6 flex min-h-14 items-center justify-center rounded-2xl bg-stone-900 text-lg font-bold text-white shadow-md transition-all active:scale-[0.97]"
-        >
-          Agendar horário
-        </a>
+        {!pausada && (
+          <a
+            href={`/agendar?tenant=${slug}`}
+            className="mb-6 flex min-h-14 items-center justify-center rounded-2xl bg-stone-900 text-lg font-bold text-white shadow-md transition-all active:scale-[0.97]"
+          >
+            Agendar horário
+          </a>
+        )}
 
-        <p className="text-center text-xs text-stone-500">
-          Tem uma barbearia? <a href="/" className="font-medium text-emerald-700 underline">Crie a sua página grátis</a>
-        </p>
+        {marca && (
+          <footer className="space-y-1 border-t border-stone-200 pt-5">
+            <MarcaFacin />
+            <p className="text-center text-xs text-stone-500">
+              Tem uma barbearia? <a href="/" className="font-medium text-emerald-700 underline">Crie a sua página grátis</a>
+            </p>
+          </footer>
+        )}
       </div>
     </div>
   );

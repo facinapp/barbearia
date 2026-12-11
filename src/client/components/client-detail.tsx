@@ -10,7 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { StatusBadge } from "./status-badge";
 import { CreateAppointment } from "./create-appointment";
 import { EmptyState } from "./page-states";
-import { formatBRL, formatPhoneBR, isValidPhoneBR } from "../../shared/format";
+import { formatBRL, formatISODateBR, formatPhoneBR, isValidPhoneBR } from "../../shared/format";
 import { waMeLink } from "../../shared/mensagens";
 export function ClientDetail() {
   const { selectedClient: client, selectedClientAppointments: appointments, navigate, updateClient, deleteClient, setError } = useApp();

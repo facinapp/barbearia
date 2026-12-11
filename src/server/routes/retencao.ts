@@ -22,6 +22,7 @@ import { getSettings } from "../lib/settings.js";
 import { listarRetorno, clubeStatus, mesDe, arredondarCentavos } from "../lib/retencao.js";
 import { retornoMessage, waMeLink } from "../../shared/mensagens.ts";
 import { todayBusiness } from "../../shared/business-time.ts";
+import { temRecurso, MENSAGENS_PLANO } from "../lib/plano.js";
 
 const ErrorSchema = z.object({ error: z.string() }).openapi("RetencaoError");
 const FORMAS = ["pix", "dinheiro", "cartao"] as const;
@@ -111,6 +112,7 @@ export function registerRetencaoRoutes(app: any): void {
         }),
       }) } } },
       400: { description: "Estoque insuficiente", content: { "application/json": { schema: ErrorSchema } } },
+      402: { description: "Venda de produtos é do plano pago", content: { "application/json": { schema: z.object({ error: z.string(), codigo: z.string() }) } } },
       404: { description: "Não encontrado", content: { "application/json": { schema: ErrorSchema } } },
     },
   });
@@ -118,6 +120,9 @@ export function registerRetencaoRoutes(app: any): void {
     const tenant = tenantId(c);
     const denied = await requireOwner(c, tenant);
     if (denied) return denied;
+    if (!(await temRecurso(tenant, "venda_produtos"))) {
+      return c.json({ error: MENSAGENS_PLANO.recursoPago, codigo: "recurso_do_plano_pago" }, 402);
+    }
     const { id } = c.req.valid("param");
     const body = c.req.valid("json");
     const apt = await get<{ id: number }>(
@@ -130,7 +135,7 @@ export function registerRetencaoRoutes(app: any): void {
     if (!produto) return c.json({ error: "Produto não encontrado." }, 404);
     // Estoque nunca fica negativo: a venda acima do estoque é rejeitada.
     if (produto.stock < body.quantidade) {
-      return c.json({ error: `Só há ${produto.stock} em estoque — venda recusada para não zerar no negativo.` }, 400);
+      return c.json({ error: `Só há ${produto.stock} em estoque: a venda foi recusada para o estoque não ficar negativo.` }, 400);
     }
     const result = await run(
       "INSERT INTO vendas_produtos (tenant_id, appointment_id, product_id, quantidade, preco_unitario, forma_pagamento) VALUES (?, ?, ?, ?, ?, ?)",

@@ -1,4 +1,4 @@
-export type View = "dashboard" | "calendar" | "appointments" | "clients" | "staff" | "services" | "messages" | "settings" | "login";
+export type View = "dashboard" | "calendar" | "appointments" | "clients" | "staff" | "services" | "messages" | "settings" | "plano" | "login";
 
 export type AppointmentStatus = "booked" | "confirmed" | "in_progress" | "completed" | "cancelled" | "no_show";
 
@@ -259,3 +259,25 @@ export const FORMAS_PAGAMENTO = [
   { valor: "dinheiro", rotulo: "Dinheiro" },
   { valor: "cartao", rotulo: "Cartão" },
 ] as const;
+
+export type EstadoPlano = "pago" | "livre" | "perto_do_teto" | "carencia" | "pausado";
+
+/** Plano da barbearia (GET /api/plano). Nunca traz preço: ativação é manual. */
+export interface Plano {
+  plano: "gratis" | "pago";
+  estado: EstadoPlano;
+  mes: string;
+  reinicia_em: string;
+  uso: number;
+  teto: number | null;
+  restante: number | null;
+  carencia: { inicio: string; fim: string; horas_restantes: number } | null;
+  carencia_horas: number;
+  teto_gratis: number;
+  pode_criar_agendamento: boolean;
+  recursos: { planilha_do_dia: boolean; venda_produtos: boolean; sem_marca_facin: boolean };
+  acessos_painel: number;
+  unidades: number;
+  ativado_em: string;
+  suporte_link: string | null;
+}

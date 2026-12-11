@@ -2,7 +2,7 @@ import { createContext } from "preact";
 import { useContext } from "preact/hooks";
 import type {
   Appointment, Client, Staff, Service, Product, BlockedSlot, Stats, PaginatedState,
-  ClientLookup, StaffLookup, Mensagem, Settings, Folga, LembretesFila, RetornoCliente,
+  ClientLookup, StaffLookup, Mensagem, Settings, Folga, LembretesFila, RetornoCliente, Plano,
 } from "./types";
 
 export interface AppContextValue {
@@ -110,6 +110,10 @@ export interface AppContextValue {
   confirmarSinal: (appointmentId: number) => Promise<void>;
   venderProduto: (appointmentId: number, data: { produto_id: number; quantidade: number; forma_pagamento: string }) => Promise<void>;
   registrarClubePagamento: (clientId: number, data: { forma_pagamento: string; valor?: number }) => Promise<void>;
+
+  // Plano da barbearia (uso do mês, teto, carência). Sem cobrança automática.
+  plano: Plano | null;
+  fetchPlano: () => Promise<void>;
 
   loading: boolean;
   error: string | null;

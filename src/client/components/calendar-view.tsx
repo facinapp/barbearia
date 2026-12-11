@@ -1,7 +1,7 @@
 import { useState } from "preact/hooks";
 import { useApp } from "../context";
 import type { Appointment, BlockedSlot } from "../types";
-import { ChevronLeft, ChevronRight, Plus, X, Ban, TriangleAlert, Download } from "lucide-preact";
+import { ChevronLeft, ChevronRight, Plus, X, Ban, TriangleAlert, Download, Lock } from "lucide-preact";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -62,8 +62,9 @@ function formatHour(h: number): string {
 export function CalendarView() {
   const {
     calendarAppointments, calendarBlocked, calendarDate, setCalendarDate,
-    staffLookup, navigate, deleteBlockedSlot, addBlockedSlot, setError,
+    staffLookup, navigate, deleteBlockedSlot, addBlockedSlot, setError, plano,
   } = useApp();
+  const planilhaLiberada = plano?.recursos.planilha_do_dia === true;
   const [showCreate, setShowCreate] = useState(false);
   const [draftBooking, setDraftBooking] = useState<{ staffId: number | null; startTime: string } | null>(null);
   const [showBlockForm, setShowBlockForm] = useState(false);
@@ -140,7 +141,7 @@ export function CalendarView() {
           <Button variant="outline" size="icon" className="shrink-0" aria-label="Dia anterior" onClick={() => shiftDay(-1)}>
             <ChevronLeft className="h-4 w-4" />
           </Button>
-          <span className="min-w-0 flex-1 text-center text-sm font-semibold capitalize sm:min-w-[200px]" aria-live="polite" aria-atomic="true">
+          <span className="min-w-0 flex-1 text-center text-sm font-semibold first-letter:uppercase sm:min-w-[200px]" aria-live="polite" aria-atomic="true">
             {dateObj.toLocaleDateString("pt-BR", { weekday: "long", month: "short", day: "numeric", year: "numeric" })}
           </span>
           <Button variant="outline" size="icon" className="shrink-0" aria-label="Próximo dia" onClick={() => shiftDay(1)}>
@@ -151,9 +152,15 @@ export function CalendarView() {
           <Button variant="outline" className="w-full sm:w-auto" aria-expanded={showBlockForm} aria-controls="calendar-block-time" onClick={() => { setShowBlockForm(!showBlockForm); setBlockConflicts(null); }}>
             <Ban className="h-3.5 w-3.5" /> Bloquear horário
           </Button>
-          <Button variant="outline" className="w-full sm:w-auto" onClick={() => downloadDaySheet(calendarDate, calendarAppointments, calendarBlocked)}>
-            <Download className="h-3.5 w-3.5" /> Planilha do dia
-          </Button>
+          {planilhaLiberada ? (
+            <Button variant="outline" className="w-full sm:w-auto" onClick={() => downloadDaySheet(calendarDate, calendarAppointments, calendarBlocked)}>
+              <Download className="h-3.5 w-3.5" /> Planilha do dia
+            </Button>
+          ) : (
+            <Button variant="outline" className="w-full sm:w-auto" title="A planilha do dia faz parte do plano pago" onClick={() => navigate("/plano")}>
+              <Lock className="h-3.5 w-3.5" /> Planilha do dia
+            </Button>
+          )}
           <Button className="col-span-2 w-full sm:w-auto" onClick={openBlankBooking}>
             <Plus className="h-3.5 w-3.5" /> Novo agendamento
           </Button>

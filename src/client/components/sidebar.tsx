@@ -2,7 +2,7 @@ import { AppNav } from "@clawnify/app/client";
 import { useEffect, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { useApp } from "../context";
-import { Scissors, Menu, LayoutDashboard, CalendarDays, Clock, Users, UserCog, Sparkles, MessageCircle, Settings, LogOut } from "lucide-preact";
+import { Scissors, Menu, LayoutDashboard, CalendarDays, Clock, Users, UserCog, Sparkles, MessageCircle, Settings, LogOut, Gauge } from "lucide-preact";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
@@ -19,10 +19,12 @@ const navItems: { view: View; path: string; label: string; icon: typeof LayoutDa
   { view: "services", path: "/services", label: "Serviços", icon: Sparkles },
   { view: "messages", path: "/messages", label: "Mensagens", icon: MessageCircle },
   { view: "settings", path: "/settings", label: "Configurações", icon: Settings },
+  { view: "plano", path: "/plano", label: "Plano", icon: Gauge },
 ];
 
 function SidebarContent({ currentView, onNavigate, card }: { currentView: View; onNavigate?: () => void; card?: ComponentChildren }) {
-  const { navigate, stats, logout } = useApp();
+  const { navigate, stats, logout, plano } = useApp();
+  const avisoPlano = plano?.estado === "carencia" || plano?.estado === "pausado";
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-sidebar">
@@ -54,6 +56,9 @@ function SidebarContent({ currentView, onNavigate, card }: { currentView: View; 
             )}
             {item.view === "clients" && stats.clients > 0 && (
               <Badge variant="secondary" className="h-5 px-1.5 text-xs">{stats.clients}</Badge>
+            )}
+            {item.view === "plano" && avisoPlano && (
+              <span className="h-2.5 w-2.5 rounded-full bg-amber-500" aria-label="O plano pede atenção" />
             )}
 
           </button>
@@ -100,7 +105,7 @@ export function Sidebar({ currentView }: { currentView: View }) {
 
   // One <AppNav>: inside Clawnify the dashboard draws this navigation, and
   // anywhere else the salon's own sidebar below is drawn from it.
-  const icons = ["home", "calendar-days", "clock", "users", "users", "sparkles", "message-circle", "settings"];
+  const icons = ["home", "calendar-days", "clock", "users", "users", "sparkles", "message-circle", "settings", "gauge"];
   return <AppNav title="facin.app" icon="calendar-days" active={currentView}
     groups={[{ items: navItems.map((item, index) => ({
       id: item.view, label: item.label, href: item.path, icon: icons[index],
