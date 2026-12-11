@@ -17,7 +17,9 @@ import { DateInput } from "../components/date-input";
 import { friendlyMessage } from "../lib/friendly-message";
 import { formatPhoneBR, formatBRL, formatISODateBR, isValidPhoneBR } from "../../shared/format";
 import { todayBusiness, shiftBusinessDate } from "../../shared/business-time";
+import { waMeLink } from "../../shared/mensagens";
 import type { Service, Staff, DiaHorario } from "../types";
+import { AgendaPausada, MarcaFacin } from "./marca-facin";
 
 interface Slot {
   horario: string;
@@ -63,6 +65,8 @@ interface Loja {
   antecedencia_minima_min: number;
   intervalo_min: number;
   horarios: Record<string, DiaHorario>;
+  marca_facin?: boolean;
+  agenda_online_pausada?: boolean;
 }
 
 const DIAS_CURTO = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
@@ -346,7 +350,29 @@ export function Agendar() {
           </div>
         )}
 
-        {mode === "agendar" && step === 1 && (
+        {mode === "agendar" && step === 1 && loja?.agenda_online_pausada && (
+          <section aria-label="Agenda online pausada">
+            <AgendaPausada temWhatsapp={!!loja.whatsapp} />
+            {loja.whatsapp && (
+              <a
+                href={waMeLink(loja.whatsapp, `Olá! Queria marcar um horário na ${shopName}.`)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex min-h-14 items-center justify-center rounded-2xl bg-[#25d366] text-lg font-bold text-white shadow-md transition-all active:scale-[0.97]"
+              >
+                Falar no WhatsApp
+              </a>
+            )}
+            <button
+              onClick={() => { setMode("meus"); setError(null); }}
+              className="mt-5 min-h-12 w-full text-center text-sm font-medium text-emerald-700 underline"
+            >
+              Já agendou? Ver, cancelar ou remarcar seu horário
+            </button>
+          </section>
+        )}
+
+        {mode === "agendar" && step === 1 && !loja?.agenda_online_pausada && (
           <section aria-label="Escolha os serviços">
             {services.length === 0 ? (
               <p className="rounded-2xl bg-white px-4 py-8 text-center text-sm text-stone-500 shadow-sm">
@@ -603,6 +629,7 @@ export function Agendar() {
             >
               Agendar outro horário
             </button>
+            {loja?.marca_facin !== false && <MarcaFacin className="mt-6" />}
           </section>
         )}
 

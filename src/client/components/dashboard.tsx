@@ -11,6 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { today } from "@/lib/dates";
 import { EmptyState, StateError } from "./page-states";
 import { friendlyMessage } from "../lib/friendly-message";
+import { PlanoResumoCard } from "./plano-view";
 
 interface CaixaDoDia {
   data: string;
@@ -30,7 +31,9 @@ const ROTULO_FORMA: Record<string, string> = {
 };
 
 export function Dashboard() {
-  const { stats, navigate, calendarAppointments, lembretes, settings } = useApp();
+  const { stats, navigate, calendarAppointments, lembretes, settings, plano } = useApp();
+  // Carência e pausa sobem para o topo; uso tranquilo fica depois do caixa.
+  const planoEmDestaque = plano?.estado === "carencia" || plano?.estado === "pausado";
   const [caixa, setCaixa] = useState<CaixaDoDia | null>(null);
   const [caixaLoading, setCaixaLoading] = useState(true);
   const [caixaError, setCaixaError] = useState<string | null>(null);
@@ -82,6 +85,8 @@ export function Dashboard() {
           Ver página pública
         </Button>
       </div>
+
+      {planoEmDestaque && <PlanoResumoCard />}
 
       {confirmarHoje > 0 && (
         <Card className="border-emerald-200 bg-emerald-50/60">
@@ -156,6 +161,8 @@ export function Dashboard() {
           )}
         </Card>
       )}
+
+      {!planoEmDestaque && <PlanoResumoCard />}
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
         {statCards.map((stat) => (

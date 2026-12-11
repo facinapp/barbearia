@@ -5,6 +5,7 @@ import { useAppState } from "./hooks/use-app";
 import { useRouter } from "./hooks/use-router";
 import { Sidebar } from "./components/sidebar";
 import { Dashboard } from "./components/dashboard";
+import { PlanoView } from "./components/plano-view";
 import { CalendarView } from "./components/calendar-view";
 import { AppointmentList } from "./components/appointment-list";
 import { AppointmentDetail } from "./components/appointment-detail";
@@ -73,6 +74,7 @@ function Painel() {
       case "services": return <ServiceList />;
       case "messages": return <MessagesView />;
       case "settings": return <SettingsView />;
+      case "plano": return <PlanoView />;
       default: return <Dashboard />;
     }
   };

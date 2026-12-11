@@ -1,10 +1,10 @@
 import { useState, useCallback, useEffect } from "preact/hooks";
-import { api } from "../api";
+import { api, ApiError } from "../api";
 import { ownerLogout } from "../lib/auth";
 import { today } from "../lib/dates";
 import type {
   Appointment, Client, Staff, Service, Product, BlockedSlot, Stats, PaginatedState,
-  ClientLookup, StaffLookup, Mensagem, Settings, Folga, LembretesFila, RetornoCliente,
+  ClientLookup, StaffLookup, Mensagem, Settings, Folga, LembretesFila, RetornoCliente, Plano,
 } from "../types";
 import type { AppContextValue } from "../context";
 import { friendlyMessage } from "../lib/friendly-message";
@@ -58,6 +58,9 @@ export function useAppState(isAgent: boolean, navigate: (to: string) => void): A
   const [lembretes, setLembretes] = useState<LembretesFila | null>(null);
   const [retorno, setRetorno] = useState<RetornoCliente[]>([]);
   const [retornoDias, setRetornoDias] = useState(30);
+
+  // Plano da barbearia: uso do mês, teto e estado (soft-paywall)
+  const [plano, setPlano] = useState<Plano | null>(null);
 
   // ── Fetch helpers ──
 
@@ -142,6 +145,11 @@ export function useAppState(isAgent: boolean, navigate: (to: string) => void): A
     setRetornoDias(data.retorno_dias);
   }, []);
 
+  const fetchPlano = useCallback(async () => {
+    const data = await api<{ plano: Plano }>("GET", "/api/plano");
+    setPlano(data.plano);
+  }, []);
+
   // ── Initial load ──
 
   useEffect(() => {
@@ -162,6 +170,7 @@ export function useAppState(isAgent: boolean, navigate: (to: string) => void): A
           fetchFolgas(),
           fetchLembretes().catch(() => setLembretes(null)),
           fetchRetorno().catch(() => setRetorno([])),
+          fetchPlano().catch(() => setPlano(null)),
         ]);
       } catch (err) {
         setError(friendlyMessage(err));
@@ -196,7 +205,13 @@ export function useAppState(isAgent: boolean, navigate: (to: string) => void): A
     start_time?: string; notes?: string; is_recurring?: number; recurrence_interval?: string; service_ids?: number[];
     allow_conflict?: boolean;
   }) => {
-    await api("POST", "/api/appointments", data);
+    try {
+      await api("POST", "/api/appointments", data);
+    } catch (err) {
+      // Pausa do plano: atualiza o aviso do painel junto com o erro.
+      if (err instanceof ApiError && err.status === 402) fetchPlano().catch(() => {});
+      throw err;
+    }
     await fetchAppointments(appointmentsPag, appointmentsSearch, appointmentsStatusFilter);
     await Promise.all([
       fetchStats(),
@@ -208,17 +223,18 @@ export function useAppState(isAgent: boolean, navigate: (to: string) => void): A
           })]
         : []),
     ]);
-  }, [appointmentsPag, appointmentsSearch, appointmentsStatusFilter, selectedClient, calendarDate, fetchAppointments, fetchStats, fetchCalendar]);
+  }, [appointmentsPag, appointmentsSearch, appointmentsStatusFilter, selectedClient, calendarDate, fetchAppointments, fetchStats, fetchCalendar, fetchPlano]);
 
   const updateAppointment = useCallback(async (id: number, data: Partial<Appointment> & { allow_conflict?: boolean }) => {
     await api("PUT", `/api/appointments/${id}`, data);
+    if (data.status === "completed") fetchPlano().catch(() => {});
     await fetchAppointments(appointmentsPag, appointmentsSearch, appointmentsStatusFilter);
     if (selectedAppointment && selectedAppointment.id === id) {
       const res = await api<{ appointment: Appointment }>("GET", `/api/appointments/${id}`);
       setSelectedAppointment(res.appointment);
     }
     await Promise.all([fetchStats(), fetchCalendar(calendarDate)]);
-  }, [appointmentsPag, appointmentsSearch, appointmentsStatusFilter, selectedAppointment, calendarDate, fetchAppointments, fetchStats, fetchCalendar]);
+  }, [appointmentsPag, appointmentsSearch, appointmentsStatusFilter, selectedAppointment, calendarDate, fetchAppointments, fetchStats, fetchCalendar, fetchPlano]);
 
   const deleteAppointment = useCallback(async (id: number) => {
     await api("DELETE", `/api/appointments/${id}`);
@@ -452,6 +468,7 @@ export function useAppState(isAgent: boolean, navigate: (to: string) => void): A
     lembretes, fetchLembretes, markLembreteEnviado, gerarLembretes,
     retorno, retornoDias, fetchRetorno,
     confirmarSinal, venderProduto, registrarClubePagamento,
+    plano, fetchPlano,
     loading, error, setError,
   };
 }
