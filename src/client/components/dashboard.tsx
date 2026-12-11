@@ -79,7 +79,7 @@ export function Dashboard() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-2xl font-bold tracking-tight">Painel</h1>
-          <p className="mt-0.5 text-sm capitalize text-muted-foreground">{dataExtenso}</p>
+          <p className="mt-0.5 text-sm text-muted-foreground first-letter:uppercase">{dataExtenso}</p>
         </div>
         <Button className="min-h-12" onClick={() => window.open(`/p/${publicSlug}`, "_blank")} title={publicName}>
           Ver página pública

@@ -141,7 +141,7 @@ export function CalendarView() {
           <Button variant="outline" size="icon" className="shrink-0" aria-label="Dia anterior" onClick={() => shiftDay(-1)}>
             <ChevronLeft className="h-4 w-4" />
           </Button>
-          <span className="min-w-0 flex-1 text-center text-sm font-semibold capitalize sm:min-w-[200px]" aria-live="polite" aria-atomic="true">
+          <span className="min-w-0 flex-1 text-center text-sm font-semibold first-letter:uppercase sm:min-w-[200px]" aria-live="polite" aria-atomic="true">
             {dateObj.toLocaleDateString("pt-BR", { weekday: "long", month: "short", day: "numeric", year: "numeric" })}
           </span>
           <Button variant="outline" size="icon" className="shrink-0" aria-label="Próximo dia" onClick={() => shiftDay(1)}>
