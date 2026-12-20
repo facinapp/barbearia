@@ -84,3 +84,8 @@ src/client/
 ## Licença
 
 MIT (Clawnify, 2026) — ver `LICENSE`. Uso, modificação e venda permitidos, mantendo o aviso de copyright.
+
+## Publicação e plano pago
+
+- Todo merge no `main` publica o Worker `facin-barbearia` sozinho (Cloudflare Workers Builds: `npm run build` e `npx wrangler deploy`).
+- O plano pago é vendido no thelinkpays. O Worker precisa do segredo `THELINKPAYS_SECRET` (chave `tlp_sk_` do Studio › Apps, gravada no painel do Cloudflare) e da var `THELINKPAYS_URL` (já no `wrangler.toml`). A conta no thelinkpays é o `tenant_id` da barbearia; o limite do grátis é `agendamentos_mes`, definido no Studio.
