@@ -11,12 +11,16 @@
  *    ativar o plano pago. Caixa, agenda já marcada, atendimentos em
  *    andamento, conclusão e leitura de dados nunca travam.
  *  - No pago, agendamentos são ilimitados.
+ *  - Quem diz se a conta é paga e qual é o teto do grátis é a cobrança
+ *    (lib/cobranca.ts): o thelinkpays quando ligado, senão o plano manual
+ *    do D1 com o teto de plano-config.ts.
  *
  * `avaliarPlano` é puro (sem banco) e decide tudo; o resto só lê e grava.
  */
 import { get, run } from "../db.js";
 import { METRICA_PLANO, RECURSOS_PAGOS, TETO_GRATIS_MES, type Recurso } from "./plano-config.ts";
 import { avaliarPlano, mesDoNegocio, planoPadrao, type AvaliacaoPlano, type PlanoRow, type PlanoTipo } from "./plano-regras.ts";
+import { METRICA_THELINKPAYS, cobrancaAtual, contaDoTenant } from "./cobranca.ts";
 
 export { avaliarPlano, mesDoNegocio, inicioDoProximoMes, planoPadrao } from "./plano-regras.ts";
 export type { AvaliacaoPlano, EstadoPlano, PlanoRow, PlanoTipo } from "./plano-regras.ts";
@@ -69,11 +73,26 @@ export async function estadoDoPlano(tenant: string, now: Date = new Date()): Pro
   let plano = await lerPlano(tenant);
   const mes = mesDoNegocio(now);
   const uso = await contarUso(tenant, mes);
-  if (plano.plano === "gratis" && uso >= TETO_GRATIS_MES && plano.carencia_mes !== mes) {
+  // Teto e plano pago vêm da cobrança. Um pago ativado à mão pelo suporte
+  // continua valendo mesmo com o thelinkpays ligado.
+  let teto: number | null = TETO_GRATIS_MES;
+  let pagoNaCobranca = false;
+  if (plano.plano !== "pago") {
+    const decisao = await cobrancaAtual().podeUsar(await contaDoTenant(tenant), METRICA_THELINKPAYS, uso);
+    if (decisao) {
+      pagoNaCobranca = decisao.pago;
+      // Sem limite informado mas recusado: trata como teto atingido agora.
+      teto = decisao.limite ?? (decisao.permitido ? null : uso);
+    }
+  }
+  if (pagoNaCobranca) {
+    return avaliarPlano({ plano: { ...plano, plano: "pago" }, uso, now });
+  }
+  if (plano.plano === "gratis" && teto !== null && uso >= teto && plano.carencia_mes !== mes) {
     await abrirCarencia(tenant, mes, now);
     plano = await lerPlano(tenant);
   }
-  return avaliarPlano({ plano, uso, now });
+  return avaliarPlano({ plano, uso, now, teto });
 }
 
 /**
@@ -90,8 +109,9 @@ export async function registrarConclusao(tenant: string, appointmentId: number, 
 }
 
 export async function temRecurso(tenant: string, recurso: Recurso): Promise<boolean> {
-  const plano = await lerPlano(tenant);
-  return plano.plano === "pago" && (RECURSOS_PAGOS as readonly string[]).includes(recurso);
+  if (!(RECURSOS_PAGOS as readonly string[]).includes(recurso)) return false;
+  const estado = await estadoDoPlano(tenant);
+  return estado.plano === "pago";
 }
 
 export async function ativarPlano(tenant: string, dados: {

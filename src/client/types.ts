@@ -241,7 +241,6 @@ export interface RetornoCliente {
 export interface AuthConfig {
   google_enabled: boolean;
   google_client_id?: string | null;
-  access_enabled: boolean;
   email_enabled: boolean;
 }
 
@@ -273,7 +272,9 @@ export interface Plano {
   restante: number | null;
   carencia: { inicio: string; fim: string; horas_restantes: number } | null;
   carencia_horas: number;
-  teto_gratis: number;
+  teto_gratis: number | null;
+  cobranca: "thelinkpays" | "manual";
+  upgrade_disponivel: boolean;
   pode_criar_agendamento: boolean;
   recursos: { planilha_do_dia: boolean; venda_produtos: boolean; sem_marca_facin: boolean };
   acessos_painel: number;

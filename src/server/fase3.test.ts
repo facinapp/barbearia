@@ -2,9 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { DatabaseSync } from "node:sqlite";
-import { generateKeyPairSync, sign } from "node:crypto";
 import { before, test } from "node:test";
-import { verifyAccessJwt } from "./lib/access.ts";
 
 // Fase 3 — mesmo padrão de harness da fase 2 (bundle das rotas reais).
 const require = createRequire(import.meta.url);
@@ -258,7 +256,7 @@ test("auth: cadastro por e-mail/senha cria tenant isolado com seed próprio; log
   });
   assert.equal(cadastro.status, 201, JSON.stringify(cadastro.body));
   assert.equal(cadastro.body.tenant, "barbearia-do-ze");
-  assert.equal(cadastro.body.pagina_url, "/p/barbearia-do-ze");
+  assert.equal(cadastro.body.pagina_url, "/barbearia-do-ze");
   const auth = { Authorization: `Bearer ${cadastro.body.token}`, "x-facin-tenant": "barbearia-do-ze" };
   // Seed próprio do tenant: 6 serviços, 4 profissionais, 0 clientes.
   const servicos = await call("GET", "/api/public/servicos", undefined, { "x-facin-tenant": "barbearia-do-ze" });
@@ -289,7 +287,7 @@ test("auth: cadastro por e-mail/senha cria tenant isolado com seed próprio; log
   // Troca de slug: os dados seguem o tenant; o slug antigo fica vazio.
   const troca = await call("POST", "/api/tenants/slug", { novo_slug: "ze-barbearia" }, auth);
   assert.equal(troca.status, 200, JSON.stringify(troca.body));
-  assert.equal(troca.body.pagina_url, "/p/ze-barbearia");
+  assert.equal(troca.body.pagina_url, "/ze-barbearia");
   const servicosNovo = await call("GET", "/api/public/servicos", undefined, { "x-facin-tenant": "ze-barbearia" });
   assert.equal(servicosNovo.body.services.length, 6);
   const servicosAntigo = await call("GET", "/api/public/servicos", undefined, { "x-facin-tenant": "barbearia-do-ze" });
@@ -303,7 +301,7 @@ test("auth: config diz o que está ligado; Google desligado sem Client ID; PIN d
   const { call } = await setup(t);
   const cfg = await call("GET", "/api/public/auth-config");
   assert.equal(cfg.body.google_enabled, false);
-  assert.equal(cfg.body.access_enabled, false);
+  assert.equal("access_enabled" in cfg.body, false);
   assert.equal(cfg.body.email_enabled, true);
   assert.equal((await call("POST", "/api/auth/google", { id_token: "qualquer" })).status, 503);
   // PIN do piloto: setup + login seguem funcionando.
@@ -313,36 +311,4 @@ test("auth: config diz o que está ligado; Google desligado sem Client ID; PIN d
   assert.equal(login.status, 200);
   const status = await call("GET", "/api/owner/status");
   assert.equal(status.body.pin, true);
-});
-
-// ── 7. Cloudflare Access (JWT RS256, puro — sem rede) ──────────────
-
-function base64url(data: Buffer): string {
-  return data.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-
-test("access: JWT RS256 válido passa; assinatura, audiência, emissor e expiração são conferidos", async () => {
-  const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
-  const jwk = publicKey.export({ format: "jwk" }) as JsonWebKey;
-  jwk.kid = "access-key-1";
-  const team = "facin.cloudflareaccess.com";
-  const aud = "aud-tag-exemplo";
-  const agora = Math.floor(Date.now() / 1000);
-  const assinar = (claims: Record<string, unknown>): string => {
-    const header = base64url(Buffer.from(JSON.stringify({ alg: "RS256", kid: "access-key-1", typ: "JWT" })));
-    const payload = base64url(Buffer.from(JSON.stringify(claims)));
-    const sig = sign(null, Buffer.from(`${header}.${payload}`), privateKey);
-    return `${header}.${payload}.${base64url(sig)}`;
-  };
-  const bom = assinar({ email: "dono@barbearia.com", aud, iss: `https://${team}/`, exp: agora + 3600 });
-  const ok = await verifyAccessJwt(bom, { keys: [jwk] }, team, aud);
-  assert.ok(ok);
-  assert.equal(ok?.email, "dono@barbearia.com");
-  // Audiência errada, emissor errado e expirado são recusados.
-  assert.equal(await verifyAccessJwt(assinar({ email: "dono@barbearia.com", aud: "outra", iss: `https://${team}/`, exp: agora + 3600 }), { keys: [jwk] }, team, aud), null);
-  assert.equal(await verifyAccessJwt(assinar({ email: "dono@barbearia.com", aud, iss: "https://outro/", exp: agora + 3600 }), { keys: [jwk] }, team, aud), null);
-  assert.equal(await verifyAccessJwt(assinar({ email: "dono@barbearia.com", aud, iss: `https://${team}/`, exp: agora - 10 }), { keys: [jwk] }, team, aud), null);
-  // Assinatura adulterada é recusada.
-  const partes = bom.split(".");
-  assert.equal(await verifyAccessJwt(`${partes[0]}.${partes[1]}.${base64url(Buffer.from("assinatura-falsa"))}`, { keys: [jwk] }, team, aud), null);
 });

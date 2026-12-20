@@ -48,7 +48,8 @@ test("privacidade: GET /privacidade devolve 200 com HTML da política", async (t
   assert.match(res.text, /usefacin@gmail\.com/);
   assert.match(res.text, /Não vendemos/);
   assert.match(res.text, /Cloudflare/);
-  assert.match(res.text, /06\/12\/2026/);
+  assert.match(res.text, /20\/12\/2026/);
+  assert.match(res.text, /thelinkpays/);
 });
 
 test("privacidade: pública sem token e sem login — sem PIN, sem Access", async (t) => {

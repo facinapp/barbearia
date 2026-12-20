@@ -25,6 +25,8 @@
  * servir um único tenant por subdomínio (ver plano, seção 12).
  */
 
+import { slugReservado } from "../../shared/rotas.ts";
+
 export const DEFAULT_TENANT = "default";
 
 const TENANT_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
@@ -79,6 +81,7 @@ export function slugifyTenant(nome: string): string {
   return slug;
 }
 
+/** Slug que pode virar endereço público (`/<slug>`): formato válido e não é rota do app. */
 export function isValidTenantSlug(slug: string): boolean {
-  return TENANT_RE.test(slug ?? "") && slug !== "default";
+  return TENANT_RE.test(slug ?? "") && !slugReservado(slug);
 }

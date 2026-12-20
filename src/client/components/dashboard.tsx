@@ -1,4 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
+import { paginaDaLoja } from "../../shared/rotas";
 import { useApp } from "../context";
 import { api, getTenantSlug } from "../api";
 import { formatBRL } from "../../shared/format";
@@ -81,7 +82,7 @@ export function Dashboard() {
           <h1 className="text-2xl font-bold tracking-tight">Painel</h1>
           <p className="mt-0.5 text-sm text-muted-foreground first-letter:uppercase">{dataExtenso}</p>
         </div>
-        <Button className="min-h-12" onClick={() => window.open(`/p/${publicSlug}`, "_blank")} title={publicName}>
+        <Button className="min-h-12" onClick={() => window.open(publicSlug === "default" ? "/agendar" : paginaDaLoja(publicSlug), "_blank")} title={publicName}>
           Ver página pública
         </Button>
       </div>
