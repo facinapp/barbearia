@@ -209,7 +209,12 @@ export function useAppState(isAgent: boolean, navigate: (to: string) => void): A
       await api("POST", "/api/appointments", data);
     } catch (err) {
       // Pausa do plano: atualiza o aviso do painel junto com o erro.
-      if (err instanceof ApiError && err.status === 402) fetchPlano().catch(() => {});
+      // Limite do grátis: em vez de só recusar, leva para a tela do plano,
+      // onde está o botão de upgrade.
+      if (err instanceof ApiError && err.status === 402) {
+        fetchPlano().catch(() => {});
+        navigate("/plano");
+      }
       throw err;
     }
     await fetchAppointments(appointmentsPag, appointmentsSearch, appointmentsStatusFilter);

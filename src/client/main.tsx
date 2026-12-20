@@ -4,6 +4,8 @@ import { Agendar } from "./public/agendar";
 import { Landing } from "./public/landing";
 import { Vitrine } from "./public/vitrine";
 import { dismissClawnifyNotice } from "./lib/clawnify-notice";
+import { getTenantSlug, setPublicTenant } from "./api";
+import { superficieDoEndereco, paginaDaLoja } from "../shared/rotas";
 import "./styles.css";
 
 // Dispensa o "clone notice" da Clawnify antes de qualquer render — ver
@@ -11,24 +13,31 @@ import "./styles.css";
 // ainda antes; esta chamada é a segunda camada.
 dismissClawnifyNotice();
 
-// Superfícies (fase 3):
-//   /                landing + login do subdomínio (porta de entrada)
-//   /painel, /calendar, ...   painel do dono (login por PIN ou por conta)
-//   /agendar         agenda pública do tenant (?tenant= ou o piloto)
-//   /p/<slug>        página pública da barbearia (vitrine + agendamento)
+// Superfícies (ver shared/rotas.ts):
+//   /                    landing + login do dono
+//   /comecar             "Comece grátis": cadastro da barbearia
+//   /<slug>              página pública da barbearia
+//   /<slug>/agendar      agenda pública da barbearia
+//   /agendar?tenant=     agenda pública (endereço antigo, segue valendo)
+//   /p/<slug>            endereço antigo, redireciona para /<slug>
+//   /painel, /calendar, ...   painel do dono (login por conta ou PIN)
 const path = window.location.pathname;
+const root = document.getElementById("app")!;
+const superficie = superficieDoEndereco(path);
 if (path === "/loja" || path.startsWith("/loja/")) {
-  // /loja saiu: a página pública é só /p/<slug>.
-  const tenant = new URLSearchParams(window.location.search).get("tenant")
-    || (() => { try { return localStorage.getItem("facin_tenant"); } catch { return null; } })()
-    || "default";
-  window.location.replace(`/p/${tenant}`);
-} else if (path.startsWith("/agendar")) {
-  render(<Agendar />, document.getElementById("app")!);
-} else if (path === "/" || path === "") {
-  render(<Landing />, document.getElementById("app")!);
-} else if (path.startsWith("/p/")) {
-  render(<Vitrine />, document.getElementById("app")!);
+  // /loja saiu: leva para a página pública do tenant salvo.
+  const tenant = new URLSearchParams(window.location.search).get("tenant") || getTenantSlug();
+  window.location.replace(tenant && tenant !== "default" ? paginaDaLoja(tenant) : "/");
+} else if (superficie.tipo === "redirecionar") {
+  window.location.replace(superficie.para + window.location.search);
+} else if (superficie.tipo === "agendar") {
+  if (superficie.slug) setPublicTenant(superficie.slug);
+  render(<Agendar />, root);
+} else if (superficie.tipo === "landing") {
+  render(<Landing modoInicial={superficie.modo} />, root);
+} else if (superficie.tipo === "vitrine") {
+  setPublicTenant(superficie.slug);
+  render(<Vitrine slug={superficie.slug} />, root);
 } else {
-  render(<App />, document.getElementById("app")!);
+  render(<App />, root);
 }

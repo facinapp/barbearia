@@ -20,6 +20,7 @@ import { cancelarFilaPendente, gerarFilaParaAgendamento, carregarAgendamentoFila
 import { getSettings } from "./lib/settings.js";
 import { estadoDoPlano, registrarConclusao, MENSAGENS_PLANO } from "./lib/plano.js";
 import { registerPlanoRoutes } from "./routes/plano.js";
+import { cobrancaDoAmbiente, usarCobranca } from "./lib/cobranca.js";
 
 type Env = { Bindings: { DB: D1Database } };
 
@@ -33,6 +34,11 @@ const app = createApp<Env>({
 // isolate serves. Registered after createApp's `initDB` middleware and before
 // every route, so handlers always see the _meta rows.
 app.use("*", tenantMiddleware as any);
+// Cobrança do plano: thelinkpays com THELINKPAYS_SECRET + SDK, senão manual.
+app.use("*", async (c: any, next: () => Promise<void>) => {
+  usarCobranca(cobrancaDoAmbiente(c.env));
+  await next();
+});
 app.use("*", async (_c, next) => {
   await ensureSeeded();
   await next();

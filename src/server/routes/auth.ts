@@ -1,30 +1,22 @@
 /**
- * Autenticação de tenants — fase 3 (correções 3 e 4 do Tales, 06/12 20:52/20:53).
+ * Autenticação dos donos — o login do próprio app (sem Cloudflare Access).
  *
- * Três caminhos entram no mesmo JWT do app (o token do dono, por tenant):
- *   1. Cloudflare Access com Google como IdP (PLANO A, preferido): o Access
- *      cuida da tela de login e do OAuth; o Worker só valida o JWT do
- *      Access (ver lib/access.ts) e mapeia o e-mail para a conta do tenant.
- *      DESLIGADO até o Tales habilitar o Access no dashboard — ver plano
- *      seção 12 e README. Sem CF_ACCESS_TEAM_DOMAIN/CF_ACCESS_AUD, as
- *      rotas de Access devolvem 503.
- *   2. Google Identity Services (PLANO B): o client manda o ID token e o
- *      servidor confere no tokeninfo do Google. Sem GOOGLE_CLIENT_ID, o
- *      botão fica desabilitado e esta rota devolve 503.
- *   3. E-mail/senha (alternativa, sempre disponível): senha guardada SÓ
- *      como hash sal$sha256, como o PIN — nunca em texto claro.
+ * Dois caminhos entram no mesmo JWT do app (o token do dono, por tenant):
+ *   1. E-mail e senha (sempre disponível): senha guardada SÓ como hash
+ *      sal$sha256, como o PIN, nunca em texto claro.
+ *   2. Google Identity Services: o client manda o ID token e o servidor
+ *      confere no tokeninfo do Google. Sem GOOGLE_CLIENT_ID, o botão some e
+ *      esta rota devolve 503.
  *
- * O login por PIN da fase 2 continua intacto para o tenant piloto
- * (rotas /api/owner/*). Nada aqui quebra o /agendar nem as páginas públicas.
+ * O cadastro (`/comecar` no navegador) cria o tenant, a conta do dono e o
+ * slug da página pública (`/<slug>`). O login por PIN da fase 2 continua
+ * intacto para o tenant piloto (rotas /api/owner/*).
  *
- * GET  /api/public/auth-config        o que está ligado (google/access/e-mail)
+ * GET  /api/public/auth-config        o que está ligado (google/e-mail)
  * POST /api/auth/cadastro             e-mail/senha: cria barbearia + conta
  * POST /api/auth/login                e-mail/senha: entra
  * POST /api/auth/google               GIS: entra com ID token (ou pede cadastro)
  * POST /api/auth/google/cadastro      GIS: cria a barbearia na 1ª entrada
- * POST /api/auth/access/token         Access: troca o JWT do Access pelo
- *                                     token do app (ou pede cadastro)
- * POST /api/auth/access/cadastro      Access: cria a barbearia na 1ª entrada
  * POST /api/tenants/slug              dono: troca o slug da barbearia (se livre)
  */
 import { createRoute, z } from "@clawnify/app";
@@ -33,10 +25,10 @@ import { tenantId, slugifyTenant, isValidTenantSlug } from "../lib/tenancy.js";
 import {
   hashPin, verifyPin, generateJwtSecret, signOwnerToken, requireOwner,
 } from "../lib/auth.js";
-import { verifyAccessRequest } from "../lib/access.js";
 import { seedTenant } from "../seed.js";
 import { saveSettings, defaultSettings } from "../lib/settings.js";
 import { digitsOnly } from "../../shared/format.ts";
+import { paginaDaLoja, slugReservado } from "../../shared/rotas.ts";
 
 const ErrorSchema = z.object({ error: z.string() }).openapi("AuthError");
 
@@ -49,9 +41,11 @@ function isValidSenha(senha: string): boolean {
 /** Slug livre para o nome da barbearia ("Barbearia do Carlos" -> "barbearia-do-carlos", "-2" se ocupado). */
 async function slugLivre(nome: string): Promise<string | null> {
   const base = slugifyTenant(nome);
-  if (!base || base === "default") return null;
+  if (!base) return null;
   for (let i = 0; i < 20; i++) {
     const slug = i === 0 ? base : `${base}-${i + 1}`;
+    // "/painel", "/comecar"... são rotas do app: o nome vira "painel-2".
+    if (slugReservado(slug)) continue;
     const row = await get<{ tenant_id: string }>("SELECT tenant_id FROM tenants WHERE tenant_id = ?", [slug]);
     if (!row) return slug;
   }
@@ -78,14 +72,16 @@ async function criarTenantConta(c: any, opts: {
   const existente = await get<{ id: number }>("SELECT id FROM tenant_contas WHERE email = ?", [email]);
   if (existente) return null;
   const jwtSecret = generateJwtSecret();
-  await run("INSERT INTO tenants (tenant_id, nome, whatsapp) VALUES (?, ?, ?)",
-    [slug, opts.nomeBarbearia.trim(), digitsOnly(opts.whatsapp ?? "")]);
+  // conta_id = o slug da criação: é a conta no thelinkpays e não muda
+  // quando o dono troca o endereço depois.
+  await run("INSERT INTO tenants (tenant_id, nome, whatsapp, conta_id) VALUES (?, ?, ?, ?)",
+    [slug, opts.nomeBarbearia.trim(), digitsOnly(opts.whatsapp ?? ""), slug]);
   await run(
     "INSERT INTO tenant_contas (tenant_id, email, nome, senha_hash, google_sub) VALUES (?, ?, ?, ?, ?)",
     [slug, email, opts.nomeDono.trim(), opts.senhaHash ?? "", opts.googleSub ?? ""],
   );
   // owner_auth com pin_hash vazio: este tenant NÃO tem PIN — entra por
-  // conta (Google/e-mail/Access). O segredo JWT é o mesmo do token do app.
+  // conta (Google/e-mail). O segredo JWT é o mesmo do token do app.
   await run(
     "INSERT INTO owner_auth (tenant_id, pin_hash, jwt_secret) VALUES (?, '', ?)",
     [slug, jwtSecret],
@@ -136,21 +132,16 @@ export function registerAuthRoutes(app: any): void {
       200: { description: "O que está ligado", content: { "application/json": { schema: z.object({
         google_enabled: z.boolean(),
         google_client_id: z.string().nullable(),
-        access_enabled: z.boolean(),
         email_enabled: z.boolean(),
       }) } } },
     },
   });
   app.openapi(config, async (c: any) => {
     const googleId = c.env?.GOOGLE_CLIENT_ID;
-    const accessTeam = c.env?.CF_ACCESS_TEAM_DOMAIN;
-    const accessAud = c.env?.CF_ACCESS_AUD;
     return c.json({
       google_enabled: typeof googleId === "string" && googleId.length > 0,
       // O Client ID do Google é público por design (vai no botão de login).
       google_client_id: typeof googleId === "string" && googleId.length > 0 ? googleId : null,
-      access_enabled: typeof accessTeam === "string" && accessTeam.length > 0
-        && typeof accessAud === "string" && accessAud.length > 0,
       email_enabled: true,
     }, 200);
   });
@@ -189,7 +180,7 @@ export function registerAuthRoutes(app: any): void {
     if (!criada) return c.json({ error: "Não consegui criar a conta — tente outro nome." }, 409);
     return c.json({
       token: criada.token, tenant: criada.tenant,
-      pagina_url: `/p/${criada.tenant}`, painel_url: `/painel?tenant=${criada.tenant}`,
+      pagina_url: paginaDaLoja(criada.tenant), painel_url: `/painel?tenant=${criada.tenant}`,
     }, 201);
   });
 
@@ -286,78 +277,7 @@ export function registerAuthRoutes(app: any): void {
     if (!criada) return c.json({ error: "Não consegui criar a conta — tente outro nome." }, 409);
     return c.json({
       token: criada.token, tenant: criada.tenant,
-      pagina_url: `/p/${criada.tenant}`, painel_url: `/painel?tenant=${criada.tenant}`,
-    }, 201);
-  });
-
-  const accessToken = createRoute({
-    method: "post",
-    path: "/api/auth/access/token",
-    responses: {
-      200: { description: "Token do app ou pedido de cadastro", content: { "application/json": { schema: z.object({
-        token: z.string().optional(), tenant: z.string().optional(),
-        precisa_cadastro: z.boolean().optional(), email: z.string().optional(),
-      }) } } },
-      401: { description: "Sem login do Access", content: { "application/json": { schema: ErrorSchema } } },
-      503: { description: "Access desligado", content: { "application/json": { schema: ErrorSchema } } },
-    },
-  });
-  app.openapi(accessToken, async (c: any) => {
-    const claims = await verifyAccessRequest(c);
-    if (!claims) {
-      const team = c.env?.CF_ACCESS_TEAM_DOMAIN;
-      if (typeof team !== "string" || !team) {
-        return c.json({ error: "O login com Google via Cloudflare Access ainda não foi configurado." }, 503);
-      }
-      return c.json({ error: "Faça login com Google para continuar." }, 401);
-    }
-    const conta = await get<{ tenant_id: string }>(
-      "SELECT tenant_id FROM tenant_contas WHERE email = ?", [claims.email.toLowerCase()],
-    );
-    if (!conta) {
-      return c.json({ precisa_cadastro: true, email: claims.email.toLowerCase() }, 200);
-    }
-    const token = await tokenParaTenant(c, conta.tenant_id);
-    if (!token) return c.json({ error: "Conta sem acesso configurado." }, 401);
-    return c.json({ token, tenant: conta.tenant_id }, 200);
-  });
-
-  const accessCadastro = createRoute({
-    method: "post",
-    path: "/api/auth/access/cadastro",
-    request: { body: { content: { "application/json": { schema: z.object({
-      nome_barbearia: z.string().min(2).max(80), whatsapp: z.string().optional(),
-    }) } } } },
-    responses: {
-      201: { description: "Barbearia criada via Access", content: { "application/json": { schema: z.object({
-        token: z.string(), tenant: z.string(), pagina_url: z.string(), painel_url: z.string(),
-      }) } } },
-      401: { description: "Sem login do Access", content: { "application/json": { schema: ErrorSchema } } },
-      409: { description: "Conta já existe", content: { "application/json": { schema: ErrorSchema } } },
-      503: { description: "Access desligado", content: { "application/json": { schema: ErrorSchema } } },
-    },
-  });
-  app.openapi(accessCadastro, async (c: any) => {
-    const claims = await verifyAccessRequest(c);
-    if (!claims) {
-      const team = c.env?.CF_ACCESS_TEAM_DOMAIN;
-      if (typeof team !== "string" || !team) {
-        return c.json({ error: "O login com Google via Cloudflare Access ainda não foi configurado." }, 503);
-      }
-      return c.json({ error: "Faça login com Google para continuar." }, 401);
-    }
-    const email = claims.email.toLowerCase();
-    const existente = await get<{ id: number }>("SELECT id FROM tenant_contas WHERE email = ?", [email]);
-    if (existente) return c.json({ error: "Já existe uma conta com este e-mail — faça login." }, 409);
-    const body = c.req.valid("json");
-    const criada = await criarTenantConta(c, {
-      nomeBarbearia: body.nome_barbearia, whatsapp: body.whatsapp,
-      nomeDono: email.split("@")[0], email,
-    });
-    if (!criada) return c.json({ error: "Não consegui criar a conta — tente outro nome." }, 409);
-    return c.json({
-      token: criada.token, tenant: criada.tenant,
-      pagina_url: `/p/${criada.tenant}`, painel_url: `/painel?tenant=${criada.tenant}`,
+      pagina_url: paginaDaLoja(criada.tenant), painel_url: `/painel?tenant=${criada.tenant}`,
     }, 201);
   });
 
@@ -379,6 +299,9 @@ export function registerAuthRoutes(app: any): void {
     if (denied) return denied;
     const body = c.req.valid("json");
     const novo = slugifyTenant(body.novo_slug ?? "");
+    if (slugReservado(novo)) {
+      return c.json({ error: "Esse endereço é usado pelo próprio app — escolha outro." }, 400);
+    }
     if (!isValidTenantSlug(novo)) {
       return c.json({ error: "O endereço precisa ter só letras, números e hífen (ex.: barbearia-do-carlos)." }, 400);
     }
@@ -401,6 +324,6 @@ export function registerAuthRoutes(app: any): void {
     await run("UPDATE configuracoes SET tenant_id = ? WHERE tenant_id = ?", [novo, tenant]);
     await run("UPDATE tenants SET tenant_id = ? WHERE tenant_id = ?", [novo, tenant]);
     const token = await tokenParaTenant(c, novo);
-    return c.json({ token: token ?? "", tenant: novo, pagina_url: `/p/${novo}` }, 200);
+    return c.json({ token: token ?? "", tenant: novo, pagina_url: paginaDaLoja(novo) }, 200);
   });
 }

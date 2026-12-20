@@ -1,15 +1,16 @@
 /**
- * Página pública da barbearia — /p/<slug> (fase 3, correção 3).
+ * Página pública da barbearia — /<slug> (fase 3, correção 3).
  *
  * A página individual de cada tenant, para enviar aos clientes para
  * marcação: nome, endereço, WhatsApp, horários de funcionamento, serviços
  * com preços e durações, e o botão para agendar (leva ao /agendar daquele
- * tenant). Tudo vem das Configurações e dos cadastros do tenant — nada de
+ * tenant, /<slug>/agendar). Tudo vem das Configurações e dos cadastros do tenant — nada de
  * dado inventado. /loja é o atalho para a página do tenant atual.
  * Um tenant nunca vê os dados de outro: o slug da URL é o tenant do pedido.
  */
 import { useEffect, useState } from "preact/hooks";
-import { api, setTenantSlug, getTenantSlug } from "../api";
+import { api } from "../api";
+import { agendaDaLoja } from "../../shared/rotas";
 import { formatBRL, formatPhoneBR } from "../../shared/format";
 import { waMeLink } from "../../shared/mensagens";
 import type { Service, Staff, DiaHorario } from "../types";
@@ -35,17 +36,7 @@ interface Loja {
 
 const DIAS = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
 
-function slugDaUrl(): string {
-  const path = window.location.pathname;
-  if (path.startsWith("/p/")) {
-    const slug = path.split("/")[2] || "";
-    if (slug) return slug;
-  }
-  return getTenantSlug() || "default";
-}
-
-export function Vitrine() {
-  const slug = slugDaUrl();
+export function Vitrine({ slug }: { slug: string }) {
   const [loja, setLoja] = useState<Loja | null>(null);
   const [services, setServices] = useState<Service[]>([]);
   const [staff, setStaff] = useState<Staff[]>([]);
@@ -53,7 +44,6 @@ export function Vitrine() {
   const [erro, setErro] = useState<string | null>(null);
 
   useEffect(() => {
-    setTenantSlug(slug);
     (async () => {
       try {
         const [lj, svcs, stf] = await Promise.all([
@@ -119,7 +109,7 @@ export function Vitrine() {
 
         {pausada ? <AgendaPausada temWhatsapp={!!whatsappLink} /> : (
           <a
-            href={`/agendar?tenant=${slug}`}
+            href={agendaDaLoja(slug)}
             className="mb-6 flex min-h-14 items-center justify-center rounded-2xl bg-emerald-700 text-lg font-bold text-white shadow-md transition-all active:scale-[0.97]"
           >
             Agendar horário
@@ -206,7 +196,7 @@ export function Vitrine() {
         )}
         {!pausada && (
           <a
-            href={`/agendar?tenant=${slug}`}
+            href={agendaDaLoja(slug)}
             className="mb-6 flex min-h-14 items-center justify-center rounded-2xl bg-stone-900 text-lg font-bold text-white shadow-md transition-all active:scale-[0.97]"
           >
             Agendar horário

@@ -9,8 +9,20 @@ export class ApiError extends Error {
 const TOKEN_KEY = "facin_owner_token";
 const TENANT_KEY = "facin_tenant";
 
-/** Tenant do pedido: ?tenant= na URL (tem prioridade e fica salvo) ou o salvo. */
+/**
+ * Tenant das páginas públicas (`/<slug>` e `/<slug>/agendar`). Fica só na
+ * memória: abrir a página de outra barbearia não troca o tenant salvo do
+ * dono, que é o do token dele.
+ */
+let publicTenant: string | null = null;
+
+export function setPublicTenant(slug: string): void {
+  publicTenant = slug;
+}
+
+/** Tenant do pedido: o da página pública, ?tenant= na URL (fica salvo) ou o salvo. */
 export function getTenantSlug(): string | null {
+  if (publicTenant) return publicTenant;
   try {
     const fromUrl = new URLSearchParams(window.location.search).get("tenant");
     if (fromUrl) {

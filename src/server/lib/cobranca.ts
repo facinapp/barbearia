@@ -1,0 +1,168 @@
+/**
+ * Cobrança do plano: a única porta entre o app e o thelinkpays.
+ *
+ * O resto do app só conhece a interface `Cobranca`. Há duas implementações:
+ *
+ *  - `thelinkpays`: com THELINKPAYS_SECRET no Worker e o SDK instalado
+ *    (lib/thelinkpays-sdk.ts). O thelinkpays decide se a conta é paga e
+ *    qual é o limite do grátis (`plan.limits.agendamentos_mes`); o app só
+ *    conta o próprio uso e manda junto. A conta no thelinkpays é a do
+ *    tenant (`conta_id` em `tenants`, que não muda quando o slug muda).
+ *  - `manual`: sem chave ou sem SDK (local, testes, staging). Vale o plano
+ *    gravado no D1 pelo suporte e o teto local de plano-config.ts.
+ *
+ * Se o thelinkpays não responder, reaproveita a última resposta da conta.
+ * Sem nenhuma resposta anterior, deixa usar e registra o erro: o dono
+ * nunca fica travado por falha da cobrança.
+ */
+import { get } from "../db.js";
+import { SDK_INSTALADO, criarSdk } from "./thelinkpays-sdk.ts";
+
+/** Nome da métrica do plano grátis no thelinkpays (Studio › Apps). */
+export const METRICA_THELINKPAYS = "agendamentos_mes";
+
+/** Formato que o adaptador espera do SDK do thelinkpays. */
+export interface RespostaCanUse {
+  allowed: boolean;
+  plan?: {
+    id?: string;
+    name?: string;
+    free?: boolean;
+    limits?: Record<string, number | null | undefined>;
+  } | null;
+}
+
+export interface ThelinkpaysSdk {
+  canUse(account: string, metric: string, used: number): Promise<RespostaCanUse>;
+  upgradeUrl(account: string, returnUrl: string): Promise<string> | string;
+  refresh(account: string): Promise<unknown>;
+}
+
+export interface DecisaoCobranca {
+  /** De onde veio a decisão. `sem_resposta`: thelinkpays fora e nenhuma resposta guardada. */
+  fonte: "thelinkpays" | "cache" | "sem_resposta";
+  permitido: boolean;
+  pago: boolean;
+  /** Limite do grátis para a métrica; null = sem limite. */
+  limite: number | null;
+}
+
+export interface Cobranca {
+  readonly tipo: "thelinkpays" | "manual";
+  /** null no modo manual: vale a regra local do plano. */
+  podeUsar(conta: string, metrica: string, usado: number): Promise<DecisaoCobranca | null>;
+  /** Link de upgrade (vale 30 minutos). null quando não há cobrança online. */
+  linkUpgrade(conta: string, voltarPara: string): Promise<string | null>;
+  /** Chamado na volta do upgrade, para o plano novo valer na hora. */
+  atualizar(conta: string): Promise<void>;
+}
+
+export const cobrancaManual: Cobranca = {
+  tipo: "manual",
+  async podeUsar() { return null; },
+  async linkUpgrade() { return null; },
+  async atualizar() { /* nada para atualizar: o plano manual está no D1 */ },
+};
+
+/**
+ * Traduz a resposta do SDK. É o único ponto que conhece o formato dela:
+ * se o SDK entregue mudar o formato, ajuste aqui.
+ */
+export function decisaoDoSdk(resp: RespostaCanUse, metrica: string): Omit<DecisaoCobranca, "fonte"> {
+  const bruto = resp.plan?.limits?.[metrica];
+  const limite = typeof bruto === "number" && Number.isFinite(bruto) && bruto >= 0 ? Math.floor(bruto) : null;
+  const permitido = resp.allowed === true;
+  let pago: boolean;
+  if (resp.plan?.free === true) pago = false;
+  else if (resp.plan?.free === false) pago = true;
+  else pago = limite === null && permitido;
+  return { permitido, pago, limite };
+}
+
+export function criarCobrancaThelinkpays(
+  sdk: ThelinkpaysSdk,
+  log: (msg: string, err?: unknown) => void = (msg, err) => console.error(msg, err),
+): Cobranca {
+  const ultima = new Map<string, Omit<DecisaoCobranca, "fonte">>();
+  return {
+    tipo: "thelinkpays",
+    async podeUsar(conta, metrica, usado) {
+      const chave = `${conta}:${metrica}`;
+      try {
+        const decisao = decisaoDoSdk(await sdk.canUse(conta, metrica, usado), metrica);
+        ultima.set(chave, decisao);
+        return { fonte: "thelinkpays", ...decisao };
+      } catch (err) {
+        const guardada = ultima.get(chave);
+        if (guardada) {
+          log(`thelinkpays: canUse falhou para ${conta}, usando a última resposta`, err);
+          return { fonte: "cache", ...guardada };
+        }
+        log(`thelinkpays: canUse falhou para ${conta} e não há resposta anterior; liberando`, err);
+        return { fonte: "sem_resposta", permitido: true, pago: false, limite: null };
+      }
+    },
+    async linkUpgrade(conta, voltarPara) {
+      try {
+        const url = await sdk.upgradeUrl(conta, voltarPara);
+        return typeof url === "string" && /^https:\/\//.test(url) ? url : null;
+      } catch (err) {
+        log(`thelinkpays: upgradeUrl falhou para ${conta}`, err);
+        return null;
+      }
+    },
+    async atualizar(conta) {
+      try {
+        await sdk.refresh(conta);
+        for (const chave of [...ultima.keys()]) if (chave.startsWith(`${conta}:`)) ultima.delete(chave);
+      } catch (err) {
+        log(`thelinkpays: refresh falhou para ${conta}`, err);
+      }
+    },
+  };
+}
+
+// ── Qual cobrança vale neste Worker ───────────────────────────────────
+
+let ativa: Cobranca = cobrancaManual;
+let ativaSegredo = "";
+let avisouSemSdk = false;
+
+/** Monta (uma vez por isolate) a cobrança a partir das variáveis do Worker. */
+export function cobrancaDoAmbiente(env: Record<string, unknown> | undefined): Cobranca {
+  const segredo = typeof env?.THELINKPAYS_SECRET === "string" ? env.THELINKPAYS_SECRET : "";
+  if (!segredo) return cobrancaManual;
+  if (!SDK_INSTALADO) {
+    if (!avisouSemSdk) {
+      console.error("thelinkpays: THELINKPAYS_SECRET definido, mas o SDK não está instalado (lib/thelinkpays-sdk.ts). Usando o plano manual.");
+      avisouSemSdk = true;
+    }
+    return cobrancaManual;
+  }
+  if (ativa.tipo === "thelinkpays" && ativaSegredo === segredo) return ativa;
+  const baseUrl = typeof env?.THELINKPAYS_URL === "string" && env.THELINKPAYS_URL ? env.THELINKPAYS_URL : "https://thelinkpays.com";
+  ativa = criarCobrancaThelinkpays(criarSdk({ secret: segredo, baseUrl }));
+  ativaSegredo = segredo;
+  return ativa;
+}
+
+let atual: Cobranca = cobrancaManual;
+
+/** Define a cobrança do pedido (middleware em index.ts; testes usam direto). */
+export function usarCobranca(c: Cobranca): void {
+  atual = c;
+}
+
+export function cobrancaAtual(): Cobranca {
+  return atual;
+}
+
+/**
+ * Conta do tenant no thelinkpays. É o tenant_id da criação, guardado em
+ * `tenants.conta_id`, e não muda quando o dono troca o slug. O piloto e
+ * tenants antigos sem linha usam o próprio tenant_id.
+ */
+export async function contaDoTenant(tenant: string): Promise<string> {
+  const row = await get<{ conta_id: string }>("SELECT conta_id FROM tenants WHERE tenant_id = ?", [tenant]).catch(() => null);
+  return row?.conta_id || tenant;
+}

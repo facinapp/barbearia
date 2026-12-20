@@ -1,6 +1,6 @@
 /**
  * Textos do plano no painel, na linguagem da barbearia. Nada aqui fala em
- * preço ou cobrança: a ativação do plano pago é manual, com o suporte.
+ * preço: o preço e a cobrança ficam no thelinkpays.
  */
 import type { Plano } from "../types";
 
@@ -54,7 +54,9 @@ export function resumoDoPlano(p: Plano): ResumoPlano {
   const mes = nomeDoMes(p.mes);
   const reinicia = diaDoMes(p.reinicia_em);
   const percentual = p.teto ? Math.min(100, Math.round((p.uso / p.teto) * 100)) : null;
-  const usoComTeto = `${p.uso} de ${p.teto} agendamentos concluídos em ${mes}`;
+  const usoComTeto = p.teto === null
+    ? `${agendamentosConcluidos(p.uso)} em ${mes}`
+    : `${p.uso} de ${p.teto} agendamentos concluídos em ${mes}`;
 
   switch (p.estado) {
     case "pago":

@@ -59,7 +59,7 @@ test("fluxo: cadastro, login, painel do próprio tenant; sair e entrar de novo",
   assert.equal(cadastro.status, 201, JSON.stringify(cadastro.body));
   assert.equal(cadastro.body.tenant, "navalha-fina");
   assert.equal(cadastro.body.painel_url, "/painel?tenant=navalha-fina");
-  assert.equal(cadastro.body.pagina_url, "/p/navalha-fina");
+  assert.equal(cadastro.body.pagina_url, "/navalha-fina");
 
   const auth1 = {
     Authorization: `Bearer ${cadastro.body.token}`,
