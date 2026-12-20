@@ -15,6 +15,7 @@ import { tenantId, DEFAULT_TENANT } from "../lib/tenancy.js";
 import { getSettings } from "../lib/settings.js";
 import { ativarPlano, estadoDoPlano } from "../lib/plano.js";
 import { CARENCIA_HORAS, TETO_GRATIS_MES } from "../lib/plano-config.js";
+import { esquecerPlano, linkDeUpgrade, thelinkpaysLigado } from "../lib/thelinkpays.js";
 import { waMeLink } from "../../shared/mensagens.ts";
 
 const ErrorSchema = z.object({ error: z.string() });
@@ -36,6 +37,7 @@ const PlanoSchema = z.object({
   unidades: z.number().int(),
   ativado_em: z.string(),
   suporte_link: z.string().nullable(),
+  upgrade_disponivel: z.boolean().openapi({ description: "true quando o plano pago pode ser assinado pelo thelinkpays." }),
 }).openapi("Plano");
 
 /** Comparação em tempo constante para o segredo do suporte. */
@@ -58,6 +60,8 @@ export function registerPlanoRoutes(app: any) {
   });
   app.openapi(ler, async (c: any) => {
     const tenant = tenantId(c);
+    // Volta do thelinkpays: esquece a resposta guardada e lê o plano de novo.
+    if (c.req.query("atualizar") === "1") esquecerPlano(tenant);
     const estado = await estadoDoPlano(tenant);
     const suporte = (c.env?.FACIN_SUPORTE_WHATSAPP as string) || "";
     let suporteLink: string | null = null;
@@ -70,10 +74,38 @@ export function registerPlanoRoutes(app: any) {
       plano: {
         ...estado,
         carencia_horas: CARENCIA_HORAS,
-        teto_gratis: TETO_GRATIS_MES,
+        teto_gratis: estado.teto ?? TETO_GRATIS_MES,
         suporte_link: suporteLink,
+        upgrade_disponivel: thelinkpaysLigado() && estado.plano === "gratis",
       },
     }, 200);
+  });
+
+  const upgrade = createRoute({
+    method: "post",
+    path: "/api/plano/upgrade",
+    responses: {
+      200: { description: "Link de uso único (30 min) para assinar o plano pago no thelinkpays", content: { "application/json": { schema: z.object({ url: z.string() }) } } },
+      502: { description: "O thelinkpays não respondeu", content: { "application/json": { schema: ErrorSchema } } },
+      503: { description: "Assinatura pelo thelinkpays desligada neste ambiente", content: { "application/json": { schema: ErrorSchema } } },
+    },
+  });
+  app.openapi(upgrade, async (c: any) => {
+    if (!thelinkpaysLigado()) {
+      return c.json({ error: "A assinatura do plano pago ainda não está ligada. Fale com o suporte do facin." }, 503);
+    }
+    const tenant = tenantId(c);
+    const origem = new URL(c.req.url).origin;
+    const volta = `${origem}/plano?upgrade=voltou&tenant=${encodeURIComponent(tenant)}`;
+    try {
+      const url = await linkDeUpgrade(tenant, volta);
+      if (!url) throw new Error("sem link");
+      return c.json({ url }, 200);
+    } catch (err) {
+      const e = err as { status?: number; code?: string };
+      console.error("thelinkpays: link de upgrade falhou", e.status ?? 0, e.code ?? "");
+      return c.json({ error: "Não consegui abrir a assinatura agora. Tente de novo em alguns minutos." }, 502);
+    }
   });
 
   const ativar = createRoute({
@@ -113,7 +145,10 @@ export function registerPlanoRoutes(app: any) {
     await ativarPlano(tenant, body);
     const estado = await estadoDoPlano(tenant);
     return c.json({
-      plano: { ...estado, carencia_horas: CARENCIA_HORAS, teto_gratis: TETO_GRATIS_MES, suporte_link: null },
+      plano: {
+        ...estado, carencia_horas: CARENCIA_HORAS, teto_gratis: estado.teto ?? TETO_GRATIS_MES,
+        suporte_link: null, upgrade_disponivel: thelinkpaysLigado() && estado.plano === "gratis",
+      },
     }, 200);
   });
 }
