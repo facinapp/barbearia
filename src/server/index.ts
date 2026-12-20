@@ -20,6 +20,7 @@ import { cancelarFilaPendente, gerarFilaParaAgendamento, carregarAgendamentoFila
 import { getSettings } from "./lib/settings.js";
 import { estadoDoPlano, registrarConclusao, MENSAGENS_PLANO } from "./lib/plano.js";
 import { registerPlanoRoutes } from "./routes/plano.js";
+import { configurarThelinkpays } from "./lib/thelinkpays.js";
 
 type Env = { Bindings: { DB: D1Database } };
 
@@ -33,7 +34,8 @@ const app = createApp<Env>({
 // isolate serves. Registered after createApp's `initDB` middleware and before
 // every route, so handlers always see the _meta rows.
 app.use("*", tenantMiddleware as any);
-app.use("*", async (_c, next) => {
+app.use("*", async (c: any, next: () => Promise<void>) => {
+  configurarThelinkpays(c.env);
   await ensureSeeded();
   await next();
 });

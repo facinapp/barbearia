@@ -145,8 +145,8 @@ export function useAppState(isAgent: boolean, navigate: (to: string) => void): A
     setRetornoDias(data.retorno_dias);
   }, []);
 
-  const fetchPlano = useCallback(async () => {
-    const data = await api<{ plano: Plano }>("GET", "/api/plano");
+  const fetchPlano = useCallback(async (atualizar = false) => {
+    const data = await api<{ plano: Plano }>("GET", atualizar ? "/api/plano?atualizar=1" : "/api/plano");
     setPlano(data.plano);
   }, []);
 

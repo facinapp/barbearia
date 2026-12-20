@@ -262,7 +262,7 @@ export const FORMAS_PAGAMENTO = [
 
 export type EstadoPlano = "pago" | "livre" | "perto_do_teto" | "carencia" | "pausado";
 
-/** Plano da barbearia (GET /api/plano). Nunca traz preço: ativação é manual. */
+/** Plano da barbearia (GET /api/plano). Nunca traz preço: o pago é assinado no thelinkpays (ou ativado pelo suporte). */
 export interface Plano {
   plano: "gratis" | "pago";
   estado: EstadoPlano;
@@ -280,4 +280,6 @@ export interface Plano {
   unidades: number;
   ativado_em: string;
   suporte_link: string | null;
+  /** true quando o plano pago pode ser assinado pelo thelinkpays. */
+  upgrade_disponivel: boolean;
 }

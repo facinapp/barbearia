@@ -113,7 +113,7 @@ export interface AppContextValue {
 
   // Plano da barbearia (uso do mês, teto, carência). Sem cobrança automática.
   plano: Plano | null;
-  fetchPlano: () => Promise<void>;
+  fetchPlano: (atualizar?: boolean) => Promise<void>;
 
   loading: boolean;
   error: string | null;

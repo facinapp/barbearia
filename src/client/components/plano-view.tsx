@@ -1,10 +1,13 @@
 /**
  * Plano da barbearia no painel: cartão de uso (Painel), tela "Plano" e o
- * aviso dos recursos do plano pago. Nenhuma tela mostra preço: o valor
- * ainda está sendo definido e a ativação é manual, com o suporte.
+ * aviso dos recursos do plano pago. Nenhuma tela mostra preço: o plano pago
+ * é assinado no thelinkpays (botão "Assinar o plano pago"), que mostra o
+ * valor. Sem o thelinkpays ligado, a ativação segue manual, com o suporte.
  */
+import { useEffect, useState } from "preact/hooks";
 import { useApp } from "../context";
-import { Check, Gauge, Lock, MessageCircle, ShieldCheck } from "lucide-preact";
+import { api } from "../api";
+import { ArrowUpRight, Check, Gauge, Lock, MessageCircle, ShieldCheck } from "lucide-preact";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
@@ -93,11 +96,11 @@ const NUNCA_TRAVA = [
   "Ver clientes, histórico e mensagens",
 ];
 
-const GRATIS = [
+const gratis = (teto: number) => [
   "Agenda online e página da barbearia",
   "Confirmação e lembrete pelo WhatsApp, você toca e envia",
   "Caixa do dia com comissões",
-  "Até 60 agendamentos concluídos por mês",
+  `Até ${teto} agendamentos concluídos por mês`,
   "1 acesso ao painel",
   "Linha \"Agendamento feito com o facin\" na sua página",
 ];
@@ -107,7 +110,7 @@ const PAGO = [
   "Planilha do dia para imprimir ou salvar",
   "Venda de produtos com controle de estoque",
   "Sua página sem a marca do facin",
-  "Acessos extras ao painel e outras unidades, ativados com o suporte",
+  "Acessos extras ao painel e outras unidades, combinados com o suporte",
 ];
 
 function etapaAtual(p: Plano): number {
@@ -116,8 +119,43 @@ function etapaAtual(p: Plano): number {
   return 0;
 }
 
+/** A pessoa voltou do thelinkpays? (`/plano?upgrade=voltou`) */
+function voltouDoUpgrade(): boolean {
+  try {
+    return new URLSearchParams(window.location.search).get("upgrade") === "voltou";
+  } catch {
+    return false;
+  }
+}
+
 export function PlanoView() {
   const { plano, fetchPlano, loading } = useApp();
+  const [abrindo, setAbrindo] = useState(false);
+  const [erroUpgrade, setErroUpgrade] = useState("");
+  const [voltou] = useState(voltouDoUpgrade);
+
+  // Na volta do thelinkpays, lê o plano de novo sem a resposta guardada.
+  useEffect(() => {
+    if (!voltou) return;
+    fetchPlano(true).catch(() => {});
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("upgrade");
+      window.history.replaceState(null, "", url.pathname + url.search);
+    } catch { /* sem history: segue */ }
+  }, [voltou, fetchPlano]);
+
+  async function assinar() {
+    setAbrindo(true);
+    setErroUpgrade("");
+    try {
+      const { url } = await api<{ url: string }>("POST", "/api/plano/upgrade");
+      window.location.assign(url);
+    } catch (err) {
+      setErroUpgrade((err as Error).message || "Não consegui abrir a assinatura agora. Tente de novo.");
+      setAbrindo(false);
+    }
+  }
 
   if (!plano) {
     if (loading) return <PageSkeleton rows={3} />;
@@ -198,7 +236,7 @@ export function PlanoView() {
 
       <div className="grid gap-4 sm:grid-cols-2">
         {[
-          { nome: "Grátis", itens: GRATIS, atual: !pago },
+          { nome: "Grátis", itens: gratis(plano.teto_gratis), atual: !pago },
           { nome: "Pago", itens: PAGO, atual: pago },
         ].map((col) => (
           <Card key={col.nome} className={col.atual ? "border-primary/50 shadow-md" : ""}>
@@ -233,6 +271,16 @@ export function PlanoView() {
                   {plano.unidades} {plano.unidades === 1 ? "unidade" : "unidades"}. Para mudar, fale com o suporte do facin.
                 </p>
               </>
+            ) : plano.upgrade_disponivel ? (
+              <>
+                <p className="font-bold">{voltou ? "Assinou agora há pouco?" : "Quer agendamentos sem limite?"}</p>
+                <p className="text-sm text-muted-foreground">
+                  {voltou
+                    ? "Se a assinatura já foi confirmada, o plano pago aparece aqui em até um minuto. Se não aparecer, toque em Assinar de novo para conferir."
+                    : "A assinatura é feita no thelinkpays, que mostra o valor antes de você pagar. Depois você volta para cá com o plano pago ativo."}
+                </p>
+                {erroUpgrade && <p role="alert" className="mt-2 text-sm font-medium text-red-700">{erroUpgrade}</p>}
+              </>
             ) : (
               <>
                 <p className="font-bold">Quer ativar o plano pago?</p>
@@ -242,8 +290,14 @@ export function PlanoView() {
               </>
             )}
           </div>
+          {!pago && plano.upgrade_disponivel && (
+            <Button className="min-h-12 w-full sm:w-auto" onClick={assinar} disabled={abrindo}>
+              <ArrowUpRight className="h-4 w-4" />
+              {abrindo ? "Abrindo o thelinkpays..." : "Assinar o plano pago"}
+            </Button>
+          )}
           {plano.suporte_link && (
-            <Button asChild className="min-h-12 w-full sm:w-auto">
+            <Button asChild variant={!pago && plano.upgrade_disponivel ? "outline" : "default"} className="min-h-12 w-full sm:w-auto">
               <a href={plano.suporte_link} target="_blank" rel="noopener noreferrer">
                 <MessageCircle className="h-4 w-4" />
                 Falar com o suporte

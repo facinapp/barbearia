@@ -66,6 +66,8 @@ export function avaliarPlano(input: {
   plano: PlanoRow;
   uso: number;
   now?: Date;
+  /** Teto do grátis vindo do thelinkpays; sem ele vale TETO_GRATIS_MES. */
+  teto?: number | null;
 }): AvaliacaoPlano {
   const now = input.now ?? new Date();
   const mes = mesDoNegocio(now);
@@ -85,7 +87,7 @@ export function avaliarPlano(input: {
     return { ...base, estado: "pago", teto: null, restante: null, carencia: null, pode_criar_agendamento: true };
   }
 
-  const teto = TETO_GRATIS_MES;
+  const teto = input.teto ?? TETO_GRATIS_MES;
   const restante = Math.max(0, teto - input.uso);
   if (input.uso < teto) {
     const estado: EstadoPlano = input.uso >= Math.ceil(teto * AVISO_PERTO_DO_TETO) ? "perto_do_teto" : "livre";
