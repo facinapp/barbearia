@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { DatabaseSync } from "node:sqlite";
 import { before, test } from "node:test";
+import { comoDono } from "./test-helpers.ts";
 
 // Fase 3 — mesmo padrão de harness da fase 2 (bundle das rotas reais).
 const require = createRequire(import.meta.url);
@@ -34,7 +35,7 @@ async function setup(t: { after: (fn: () => void) => void }, extraEnv: Record<st
   };
   const call = async (method: string, path: string, body?: object, headers?: Record<string, string>) => {
     const response = await app.request(path, {
-      method, headers: { "content-type": "application/json", ...(headers ?? {}) },
+      method, headers: { "content-type": "application/json", ...(await comoDono(db, path, headers)) },
       ...(body ? { body: JSON.stringify(body) } : {}),
     }, env);
     return { status: response.status, body: await response.json() };
@@ -270,7 +271,7 @@ test("auth: cadastro por e-mail/senha cria tenant isolado com seed próprio; log
   // (regra da fase 2: havendo PIN/conta em algum tenant, o modo piloto fecha).
   const tokenOutroTenant = await call("GET", "/api/clients", undefined, { Authorization: `Bearer ${cadastro.body.token}` });
   assert.equal(tokenOutroTenant.status, 401);
-  assert.equal((await call("GET", "/api/clients")).status, 401);
+  assert.equal((await call("GET", "/api/clients", undefined, { authorization: "" })).status, 401);
 
   // E-mail duplicado e senha curta são recusados; login errado dá 401.
   assert.equal((await call("POST", "/api/auth/cadastro", {
@@ -295,6 +296,60 @@ test("auth: cadastro por e-mail/senha cria tenant isolado com seed próprio; log
   // Slug em uso e slug inválido são recusados.
   const authNovo = { Authorization: `Bearer ${troca.body.token}`, "x-facin-tenant": "ze-barbearia" };
   assert.equal((await call("POST", "/api/tenants/slug", { novo_slug: "default" }, authNovo)).status, 400);
+  // Uma troca só: a segunda é recusada e fica com o suporte.
+  const segunda = await call("POST", "/api/tenants/slug", { novo_slug: "ze-cortes" }, authNovo);
+  assert.equal(segunda.status, 403);
+});
+
+test("auth: com plano pago, a troca de endereço fica com o suporte", async (t) => {
+  const { db, call } = await setup(t);
+  const cadastro = await call("POST", "/api/auth/cadastro", {
+    nome_barbearia: "Barbearia Paga", nome_dono: "Dono", email: "dono@paga.com", senha: "segredo123",
+  });
+  assert.equal(cadastro.status, 201);
+  db.prepare("INSERT INTO tenant_plano (tenant_id, plano) VALUES (?, 'pago')").run(cadastro.body.tenant);
+  const auth = { Authorization: `Bearer ${cadastro.body.token}`, "x-facin-tenant": cadastro.body.tenant };
+  assert.equal((await call("POST", "/api/tenants/slug", { novo_slug: "paga-nova" }, auth)).status, 403);
+});
+
+test("auth: cadastro tem limite por IP (5 por hora)", async (t) => {
+  const { call } = await setup(t);
+  const ip = { "cf-connecting-ip": "203.0.113.9" };
+  for (let i = 0; i < 5; i++) {
+    const r = await call("POST", "/api/auth/cadastro", {
+      nome_barbearia: `Barbearia ${i}`, nome_dono: "Dono", email: `dono${i}@x.com`, senha: "segredo123",
+    }, ip);
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+  }
+  const sexto = await call("POST", "/api/auth/cadastro", {
+    nome_barbearia: "Barbearia 6", nome_dono: "Dono", email: "dono6@x.com", senha: "segredo123",
+  }, ip);
+  assert.equal(sexto.status, 429);
+  // Outro IP continua cadastrando.
+  const outroIp = await call("POST", "/api/auth/cadastro", {
+    nome_barbearia: "Barbearia 7", nome_dono: "Dono", email: "dono7@x.com", senha: "segredo123",
+  }, { "cf-connecting-ip": "203.0.113.10" });
+  assert.equal(outroIp.status, 201);
+});
+
+test("auth: senha errada 5 vezes bloqueia o e-mail; senha antiga em sha256 vira pbkdf2 no login", async (t) => {
+  const { db, call } = await setup(t);
+  const cadastro = await call("POST", "/api/auth/cadastro", {
+    nome_barbearia: "Barbearia Senha", nome_dono: "Dono", email: "s@x.com", senha: "segredo123",
+  });
+  assert.equal(cadastro.status, 201);
+  const salvo = db.prepare("SELECT senha_hash FROM tenant_contas WHERE email = 's@x.com'").get() as { senha_hash: string };
+  assert.ok(salvo.senha_hash.startsWith("pbkdf2$"));
+  // Simula uma conta antiga (sal$sha256 de "segredo123" com sal "ab").
+  const legado = "ab$" + (await import("node:crypto")).createHash("sha256").update("ab:segredo123").digest("hex");
+  db.prepare("UPDATE tenant_contas SET senha_hash = ? WHERE email = 's@x.com'").run(legado);
+  assert.equal((await call("POST", "/api/auth/login", { email: "s@x.com", senha: "segredo123" })).status, 200);
+  const migrado = db.prepare("SELECT senha_hash FROM tenant_contas WHERE email = 's@x.com'").get() as { senha_hash: string };
+  assert.ok(migrado.senha_hash.startsWith("pbkdf2$"));
+  for (let i = 0; i < 5; i++) {
+    assert.equal((await call("POST", "/api/auth/login", { email: "s@x.com", senha: "errada123" })).status, 401);
+  }
+  assert.equal((await call("POST", "/api/auth/login", { email: "s@x.com", senha: "segredo123" })).status, 429);
 });
 
 test("auth: config diz o que está ligado; Google desligado sem Client ID; PIN do piloto continua", async (t) => {

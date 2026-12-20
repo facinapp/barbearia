@@ -18,21 +18,20 @@
  *      horario, profissional_id? }
  *
  * Preço nunca é inventado: vem do cadastro do serviço feito pelo dono.
- * Pix só aparece com `FACIN_PIX_CHAVE` configurada; WhatsApp só aparece
- * com `FACIN_WHATSAPP` (número da barbearia) configurado — ou com o
- * WhatsApp salvo nas configurações da loja.
+ * Pix e WhatsApp vêm das configurações da própria barbearia. As variáveis
+ * FACIN_PIX_* e FACIN_WHATSAPP do Worker só valem para o tenant piloto.
  */
 import { createRoute, z } from "@clawnify/app";
 import { query, get, run } from "../db.js";
 import { findConflicts, toMinutes, type Busy } from "../scheduling.js";
-import { tenantId } from "../lib/tenancy.js";
+import { tenantId, DEFAULT_TENANT } from "../lib/tenancy.js";
 import { nextAppointmentIdentifier } from "../lib/identifiers.js";
 import { buildPixPayload } from "../lib/pix.js";
 import { buildWhatsAppLink, confirmMessage } from "../lib/whatsapp.js";
 import { digitsOnly, isValidPhoneBR, formatPhoneBR } from "../../shared/format.ts";
 import { todayBusiness, partsInBusinessTz } from "../../shared/business-time.ts";
 import {
-  getSettings, horarioDoDia, isFolga, folgasDoProfissional, type Settings,
+  getSettings, horarioDoDia, isFolga, folgasDoProfissional, pixDaLoja, type Settings,
 } from "../lib/settings.js";
 import { calcularSinal, clubeStatus, mesDe } from "../lib/retencao.js";
 import { estadoDoPlano, MENSAGENS_PLANO } from "../lib/plano.js";
@@ -51,12 +50,16 @@ const ServicoResumoSchema = z.object({
   id: z.number().int(), name: z.string(), duration: z.number().int(), price: z.number(),
 });
 
+// Nome e WhatsApp do Worker (FACIN_SHOP_NAME/FACIN_WHATSAPP) só valem para o
+// tenant piloto: uma barbearia cadastrada nunca mostra o contato de outra.
 function shopName(c: any, settings: Settings): string {
-  return settings.nome || (c.env?.FACIN_SHOP_NAME as string) || "Barbearia";
+  const piloto = tenantId(c) === DEFAULT_TENANT;
+  return settings.nome || (piloto ? (c.env?.FACIN_SHOP_NAME as string) : "") || "Barbearia";
 }
 
 function shopWhatsApp(c: any, settings: Settings): string {
-  return settings.whatsapp || digitsOnly((c.env?.FACIN_WHATSAPP as string) || "");
+  const piloto = tenantId(c) === DEFAULT_TENANT;
+  return settings.whatsapp || (piloto ? digitsOnly((c.env?.FACIN_WHATSAPP as string) || "") : "");
 }
 
 function addMinutes(time: string, minutes: number): string {
@@ -69,7 +72,7 @@ async function busyForTenant(staffId: number, date: string, tenant: string): Pro
   const appts = await query<{ start_time: string; end_time: string; client_name: string | null }>(
     `SELECT a.start_time, a.end_time, cl.name as client_name
      FROM appointments a
-     LEFT JOIN clients cl ON cl.id = a.client_id
+     LEFT JOIN clients cl ON cl.id = a.client_id AND cl.tenant_id = a.tenant_id
      WHERE a.tenant_id = ? AND a.staff_id = ? AND a.scheduled_date = ? AND a.status != 'cancelled'`,
     [tenant, staffId, date],
   );
@@ -427,16 +430,16 @@ export function registerPublicRoutes(app: any): void {
     // sinal NÃO pode ser exigido — o agendamento segue normal e a resposta
     // avisa (sinal_indisponivel), sem quebrar nada.
     const sinalValor = calcularSinal(settings.sinal_tipo, settings.sinal_valor, totalPrice);
-    const pixChave = c.env?.FACIN_PIX_CHAVE as string | undefined;
-    const pixConfigurado = !!pixChave;
+    const pixLoja = pixDaLoja(settings, tenant, c.env, shopName(c, settings));
+    const pixConfigurado = !!pixLoja;
     const sinalStatus = sinalValor > 0 ? (pixConfigurado ? "aguardando" : "isento") : "";
 
     const identifier = await nextAppointmentIdentifier(tenant);
-    const sinalPix = sinalValor > 0 && pixConfigurado
+    const sinalPix = sinalValor > 0 && pixLoja
       ? buildPixPayload({
-          chave: pixChave,
-          nome: (c.env?.FACIN_PIX_NOME as string) || shopName(c, settings),
-          cidade: (c.env?.FACIN_PIX_CIDADE as string) || "BRASIL",
+          chave: pixLoja.chave,
+          nome: pixLoja.nome,
+          cidade: pixLoja.cidade,
           valor: sinalValor,
           txid: `${identifier}SINAL`,
         })
@@ -462,11 +465,11 @@ export function registerPublicRoutes(app: any): void {
       if (aptFila) await gerarFilaParaAgendamento(tenant, shopName(c, settings), aptFila, settings.lembrete_janelas);
     } catch { /* fila é regenerável; o agendamento não pode falhar por ela */ }
 
-    const pix = sinalPix ?? (pixChave && totalPrice > 0
+    const pix = sinalPix ?? (pixLoja && totalPrice > 0
       ? buildPixPayload({
-          chave: pixChave,
-          nome: (c.env?.FACIN_PIX_NOME as string) || shopName(c, settings),
-          cidade: (c.env?.FACIN_PIX_CIDADE as string) || "BRASIL",
+          chave: pixLoja.chave,
+          nome: pixLoja.nome,
+          cidade: pixLoja.cidade,
           valor: totalPrice,
           txid: identifier,
         })
@@ -511,15 +514,15 @@ export function registerPublicRoutes(app: any): void {
     const apt = await get<Record<string, unknown>>(
       `SELECT a.*, COALESCE(s.name, '') as staff_name
        FROM appointments a
-       LEFT JOIN clients cl ON cl.id = a.client_id
-       LEFT JOIN staff s ON s.id = a.staff_id
+       LEFT JOIN clients cl ON cl.id = a.client_id AND cl.tenant_id = a.tenant_id
+       LEFT JOIN staff s ON s.id = a.staff_id AND s.tenant_id = a.tenant_id
        WHERE a.tenant_id = ? AND a.identifier = ? AND ${PHONE_NORM.replaceAll("phone", "cl.phone")} = ?`,
       [tenant, codigo.trim().toUpperCase(), phone],
     );
     if (!apt) return null;
     const servicos = await query<{ id: number; name: string; duration: number; price: number }>(
       `SELECT sv.id, sv.name, aps.duration, aps.price
-       FROM appointment_services aps JOIN services sv ON sv.id = aps.service_id
+       FROM appointment_services aps JOIN services sv ON sv.id = aps.service_id AND sv.tenant_id = aps.tenant_id
        WHERE aps.appointment_id = ? ORDER BY aps.id ASC`,
       [apt.id],
     );

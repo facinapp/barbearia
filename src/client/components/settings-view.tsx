@@ -75,6 +75,9 @@ export function SettingsView() {
         clube_preco: form.clube_preco,
         clube_cortes_mes: form.clube_cortes_mes,
         clube_ativo: form.clube_ativo,
+        pix_chave: form.pix_chave,
+        pix_nome: form.pix_nome,
+        pix_cidade: form.pix_cidade,
       });
       setSaved(true);
     } catch (err) {
@@ -249,9 +252,37 @@ export function SettingsView() {
 
       <Card>
         <CardHeader className="pb-3">
-          <CardTitle className="text-lg">Sinal via Pix</CardTitle>
+          <CardTitle className="text-lg">Pix e sinal</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
+          <div className="space-y-1.5">
+            <Label htmlFor="cfg-pix-chave">Chave Pix da barbearia</Label>
+            <Input
+              id="cfg-pix-chave" maxLength={77} autoComplete="off"
+              placeholder="CPF/CNPJ, celular com +55, e-mail ou chave aleatória"
+              value={form.pix_chave}
+              onChange={(e) => { setForm({ ...form, pix_chave: (e.target as HTMLInputElement).value }); setSaved(false); }}
+            />
+            <p className="text-xs text-muted-foreground">É para esta chave que o cliente paga. Sem chave, a agenda não mostra Pix.</p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="cfg-pix-nome">Nome do recebedor</Label>
+              <Input
+                id="cfg-pix-nome" maxLength={25} placeholder="Como aparece no app do banco"
+                value={form.pix_nome}
+                onChange={(e) => { setForm({ ...form, pix_nome: (e.target as HTMLInputElement).value }); setSaved(false); }}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="cfg-pix-cidade">Cidade</Label>
+              <Input
+                id="cfg-pix-cidade" maxLength={15} placeholder="Ex.: SAO PAULO"
+                value={form.pix_cidade}
+                onChange={(e) => { setForm({ ...form, pix_cidade: (e.target as HTMLInputElement).value }); setSaved(false); }}
+              />
+            </div>
+          </div>
           <div className="space-y-1.5">
             <Label htmlFor="cfg-sinal-tipo">Exigir sinal ao agendar</Label>
             <select
@@ -279,7 +310,7 @@ export function SettingsView() {
             </div>
           )}
           <p className="text-xs text-muted-foreground">
-            Se o Pix da barbearia ainda não estiver ativo no facin, o sinal não é cobrado: o horário segue normal e o painel avisa.
+            Sem chave Pix, o sinal não é cobrado: o horário segue normal e o painel avisa.
           </p>
         </CardContent>
       </Card>

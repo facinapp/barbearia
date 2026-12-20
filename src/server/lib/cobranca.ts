@@ -79,18 +79,35 @@ export function decisaoDoSdk(resp: RespostaCanUse, metrica: string): Omit<Decisa
   return { permitido, pago, limite };
 }
 
+/**
+ * Por quanto tempo uma resposta do thelinkpays vale sem perguntar de novo,
+ * para o mesmo uso. A página pública e a agenda consultam o plano a cada
+ * visita: sem isso, qualquer visitante anônimo faria o Worker chamar o
+ * thelinkpays uma vez por pedido.
+ */
+export const VALIDADE_RESPOSTA_MS = 60 * 1000;
+
 export function criarCobrancaThelinkpays(
   sdk: ThelinkpaysSdk,
   log: (msg: string, err?: unknown) => void = (msg, err) => console.error(msg, err),
+  agora: () => number = Date.now,
 ): Cobranca {
   const ultima = new Map<string, Omit<DecisaoCobranca, "fonte">>();
+  const recente = new Map<string, { usado: number; em: number }>();
   return {
     tipo: "thelinkpays",
     async podeUsar(conta, metrica, usado) {
       const chave = `${conta}:${metrica}`;
+      const guardadaRecente = recente.get(chave);
+      const decisaoGuardada = ultima.get(chave);
+      if (decisaoGuardada && guardadaRecente && guardadaRecente.usado === usado
+          && agora() - guardadaRecente.em < VALIDADE_RESPOSTA_MS) {
+        return { fonte: "cache", ...decisaoGuardada };
+      }
       try {
         const decisao = decisaoDoSdk(await sdk.canUse(conta, metrica, usado), metrica);
         ultima.set(chave, decisao);
+        recente.set(chave, { usado, em: agora() });
         return { fonte: "thelinkpays", ...decisao };
       } catch (err) {
         const guardada = ultima.get(chave);
@@ -115,6 +132,7 @@ export function criarCobrancaThelinkpays(
       try {
         await sdk.refresh(conta);
         for (const chave of [...ultima.keys()]) if (chave.startsWith(`${conta}:`)) ultima.delete(chave);
+        for (const chave of [...recente.keys()]) if (chave.startsWith(`${conta}:`)) recente.delete(chave);
       } catch (err) {
         log(`thelinkpays: refresh falhou para ${conta}`, err);
       }
@@ -158,9 +176,9 @@ export function cobrancaAtual(): Cobranca {
 }
 
 /**
- * Conta do tenant no thelinkpays. É o tenant_id da criação, guardado em
- * `tenants.conta_id`, e não muda quando o dono troca o slug. O piloto e
- * tenants antigos sem linha usam o próprio tenant_id.
+ * Conta do tenant no thelinkpays, guardada em `tenants.conta_id`: um id
+ * aleatório gerado na criação (tenants antigos guardam o slug da criação).
+ * Não muda quando o dono troca o slug. O piloto sem linha usa o tenant_id.
  */
 export async function contaDoTenant(tenant: string): Promise<string> {
   const row = await get<{ conta_id: string }>("SELECT conta_id FROM tenants WHERE tenant_id = ?", [tenant]).catch(() => null);

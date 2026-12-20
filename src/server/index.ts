@@ -238,7 +238,7 @@ async function busyFor(staffId: number, date: string, excludeAppointmentId?: num
   const appts = await query<{ start_time: string; end_time: string; client_name: string | null }>(
     `SELECT a.start_time, a.end_time, cl.name as client_name
      FROM appointments a
-     LEFT JOIN clients cl ON cl.id = a.client_id
+     LEFT JOIN clients cl ON cl.id = a.client_id AND cl.tenant_id = a.tenant_id
      WHERE a.tenant_id = ? AND a.staff_id = ? AND a.scheduled_date = ? AND a.status != 'cancelled'
        ${excludeAppointmentId ? "AND a.id != ?" : ""}`,
     excludeAppointmentId ? [tenant, staffId, date, excludeAppointmentId] : [tenant, staffId, date],
@@ -260,6 +260,17 @@ async function busyFor(staffId: number, date: string, excludeAppointmentId?: num
 }
 
 /** The staff member's name, for the conflict message. */
+/**
+ * Um id que veio do corpo do pedido (cliente, profissional) só vale se for
+ * deste tenant. Sem isso, um dono gravaria o client_id de outra barbearia e
+ * as listagens mostrariam o nome e o telefone do cliente dela.
+ */
+async function pertenceAoTenant(tabela: "clients" | "staff", id: number | null | undefined, tenant: string): Promise<boolean> {
+  if (id === null || id === undefined) return true;
+  const row = await get<{ id: number }>(`SELECT id FROM ${tabela} WHERE id = ? AND tenant_id = ?`, [id, tenant]);
+  return !!row;
+}
+
 async function staffName(staffId: number, tenant: string = DEFAULT_TENANT): Promise<string> {
   const s = await get<{ name: string }>("SELECT name FROM staff WHERE id = ? AND tenant_id = ?", [staffId, tenant]);
   return s?.name || "";
@@ -364,7 +375,7 @@ app.openapi(listAppointments, async (c) => {
   if (q.staff_id) { where += " AND a.staff_id = ?"; params.push(q.staff_id); }
 
   const total = await get<{ count: number }>(
-    `SELECT COUNT(*) as count FROM appointments a LEFT JOIN clients cl ON cl.id = a.client_id ${where}`,
+    `SELECT COUNT(*) as count FROM appointments a LEFT JOIN clients cl ON cl.id = a.client_id AND cl.tenant_id = a.tenant_id ${where}`,
     params,
   );
 
@@ -372,8 +383,8 @@ app.openapi(listAppointments, async (c) => {
     `SELECT a.*, cl.name as client_name, cl.phone as client_phone,
             s.name as staff_name, s.color as staff_color
      FROM appointments a
-     LEFT JOIN clients cl ON cl.id = a.client_id
-     LEFT JOIN staff s ON s.id = a.staff_id
+     LEFT JOIN clients cl ON cl.id = a.client_id AND cl.tenant_id = a.tenant_id
+     LEFT JOIN staff s ON s.id = a.staff_id AND s.tenant_id = a.tenant_id
      ${where}
      ORDER BY a.scheduled_date DESC, a.start_time ASC
      LIMIT ? OFFSET ?`,
@@ -421,7 +432,7 @@ app.openapi(getCalendar, async (c) => {
     const ids = appointments.map((a) => a.id as number);
     const svcs = await query<Record<string, unknown>>(
       `SELECT aps.*, sv.name as service_name FROM appointment_services aps
-       LEFT JOIN services sv ON sv.id = aps.service_id
+       LEFT JOIN services sv ON sv.id = aps.service_id AND sv.tenant_id = aps.tenant_id
        WHERE aps.appointment_id IN (${ids.map(() => "?").join(",")})`,
       ids,
     );
@@ -468,8 +479,8 @@ app.openapi(getAppointment, async (c) => {
     `SELECT a.*, cl.name as client_name, cl.phone as client_phone,
             s.name as staff_name, s.color as staff_color
      FROM appointments a
-     LEFT JOIN clients cl ON cl.id = a.client_id
-     LEFT JOIN staff s ON s.id = a.staff_id
+     LEFT JOIN clients cl ON cl.id = a.client_id AND cl.tenant_id = a.tenant_id
+     LEFT JOIN staff s ON s.id = a.staff_id AND s.tenant_id = a.tenant_id
      WHERE a.id = ? AND a.tenant_id = ?`,
     [id, tenantId(c)],
   );
@@ -477,7 +488,7 @@ app.openapi(getAppointment, async (c) => {
 
   const svcs = await query<Record<string, unknown>>(
     `SELECT aps.*, sv.name as service_name FROM appointment_services aps
-     LEFT JOIN services sv ON sv.id = aps.service_id
+     LEFT JOIN services sv ON sv.id = aps.service_id AND sv.tenant_id = aps.tenant_id
      WHERE aps.appointment_id = ?`,
     [id],
   );
@@ -492,7 +503,7 @@ app.openapi(getAppointment, async (c) => {
   const vendas = await query<Record<string, unknown>>(
     `SELECT v.id, v.product_id, COALESCE(p.name, '') as produto_nome, v.quantidade,
             v.preco_unitario, v.preco_unitario * v.quantidade as total, v.forma_pagamento
-     FROM vendas_produtos v LEFT JOIN products p ON p.id = v.product_id
+     FROM vendas_produtos v LEFT JOIN products p ON p.id = v.product_id AND p.tenant_id = v.tenant_id
      WHERE v.appointment_id = ? AND v.tenant_id = ? ORDER BY v.id ASC`,
     [id, tenantId(c)],
   );
@@ -533,6 +544,12 @@ app.openapi(createAppointment, async (c) => {
   const plano = await estadoDoPlano(tenantId(c));
   if (!plano.pode_criar_agendamento) {
     return c.json({ error: MENSAGENS_PLANO.painelPausado, codigo: "limite_do_plano" }, 402);
+  }
+  if (!(await pertenceAoTenant("clients", body.client_id, tenantId(c)))) {
+    return c.json({ error: "Cliente não encontrado." }, 400);
+  }
+  if (!(await pertenceAoTenant("staff", body.staff_id, tenantId(c)))) {
+    return c.json({ error: "Profissional não encontrado." }, 400);
   }
   const identifier = await nextAppointmentIdentifier(tenantId(c));
   const startTime = body.start_time ?? "09:00";
@@ -592,8 +609,8 @@ app.openapi(createAppointment, async (c) => {
     `SELECT a.*, cl.name as client_name, cl.phone as client_phone,
             s.name as staff_name, s.color as staff_color
      FROM appointments a
-     LEFT JOIN clients cl ON cl.id = a.client_id
-     LEFT JOIN staff s ON s.id = a.staff_id
+     LEFT JOIN clients cl ON cl.id = a.client_id AND cl.tenant_id = a.tenant_id
+     LEFT JOIN staff s ON s.id = a.staff_id AND s.tenant_id = a.tenant_id
      WHERE a.id = ? AND a.tenant_id = ?`,
     [aptId, tenantId(c)],
   );
@@ -648,6 +665,12 @@ app.openapi(updateAppointment, async (c) => {
     total_price: number; forma_pagamento: string;
   }>("SELECT staff_id, scheduled_date, start_time, end_time, status, total_price, forma_pagamento FROM appointments WHERE id = ? AND tenant_id = ?", [id, tenantId(c)]);
   if (!existing) return c.json({ error: "Não encontrado" }, 404);
+  if (!(await pertenceAoTenant("clients", body.client_id, tenantId(c)))) {
+    return c.json({ error: "Cliente não encontrado." }, 400);
+  }
+  if (!(await pertenceAoTenant("staff", body.staff_id, tenantId(c)))) {
+    return c.json({ error: "Profissional não encontrado." }, 400);
+  }
 
   // Where the appointment lands once this patch is applied.
   const staffId = body.staff_id !== undefined ? body.staff_id : existing.staff_id;
@@ -866,7 +889,7 @@ app.openapi(getClient, async (c) => {
              FROM (
                SELECT sv.name
                FROM appointment_services aps
-               JOIN services sv ON sv.id = aps.service_id
+               JOIN services sv ON sv.id = aps.service_id AND sv.tenant_id = aps.tenant_id
                WHERE aps.appointment_id = a.id
                ORDER BY aps.id
              )) as service_names,
@@ -875,7 +898,7 @@ app.openapi(getClient, async (c) => {
              WHERE an.appointment_id = a.id
              ORDER BY an.created_at DESC, an.id DESC
              LIMIT 1) as latest_note
-     FROM appointments a LEFT JOIN staff s ON s.id = a.staff_id
+     FROM appointments a LEFT JOIN staff s ON s.id = a.staff_id AND s.tenant_id = a.tenant_id
      WHERE a.client_id = ? AND a.tenant_id = ? ORDER BY a.scheduled_date DESC LIMIT 50`,
     [id, tenantId(c)],
   );
@@ -1217,6 +1240,9 @@ app.openapi(createBlockedSlot, async (c) => {
   const end = toMinutes(body.end_time);
   if (start === null || end === null) return c.json({ error: "Os horários devem estar no formato HH:MM" }, 400);
   if (end <= start) return c.json({ error: "O bloqueio precisa terminar depois de começar, no mesmo dia" }, 400);
+  if (!(await pertenceAoTenant("staff", body.staff_id, tenantId(c)))) {
+    return c.json({ error: "Profissional não encontrado." }, 400);
+  }
 
   if (!allow_conflict) {
     const conflicts = findConflicts(

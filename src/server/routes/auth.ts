@@ -17,14 +17,23 @@
  * POST /api/auth/login                e-mail/senha: entra
  * POST /api/auth/google               GIS: entra com ID token (ou pede cadastro)
  * POST /api/auth/google/cadastro      GIS: cria a barbearia na 1ª entrada
- * POST /api/tenants/slug              dono: troca o slug da barbearia (se livre)
+ * POST /api/tenants/slug              dono: troca o slug da barbearia (se livre,
+ *                                     uma vez só e antes do plano pago)
+ *
+ * Cadastro: no máximo 5 por IP por hora. Login: 5 erros por e-mail ou 20 por
+ * IP em 15 minutos bloqueiam por um tempo (lib/limite.ts).
  */
 import { createRoute, z } from "@clawnify/app";
 import { query, get, run } from "../db.js";
 import { tenantId, slugifyTenant, isValidTenantSlug } from "../lib/tenancy.js";
 import {
-  hashPin, verifyPin, generateJwtSecret, signOwnerToken, requireOwner,
+  hashPin, verifyPin, hashLegado, generateJwtSecret, signOwnerToken, requireOwner,
 } from "../lib/auth.js";
+import {
+  LIMITE_CONTA, LIMITE_IP, LIMITE_CADASTRO, ipDoPedido, segundosBloqueado,
+  registrarTentativa, limparTentativas, mensagemBloqueio,
+} from "../lib/limite.js";
+import { estadoDoPlano } from "../lib/plano.js";
 import { seedTenant } from "../seed.js";
 import { saveSettings, defaultSettings } from "../lib/settings.js";
 import { digitsOnly } from "../../shared/format.ts";
@@ -72,10 +81,11 @@ async function criarTenantConta(c: any, opts: {
   const existente = await get<{ id: number }>("SELECT id FROM tenant_contas WHERE email = ?", [email]);
   if (existente) return null;
   const jwtSecret = generateJwtSecret();
-  // conta_id = o slug da criação: é a conta no thelinkpays e não muda
-  // quando o dono troca o endereço depois.
+  // conta_id = a conta no thelinkpays. Aleatório e fixo: não muda quando o
+  // dono troca o endereço, e uma barbearia nova que pegar um endereço antigo
+  // nunca herda a conta (nem o plano pago) de quem saiu dele.
   await run("INSERT INTO tenants (tenant_id, nome, whatsapp, conta_id) VALUES (?, ?, ?, ?)",
-    [slug, opts.nomeBarbearia.trim(), digitsOnly(opts.whatsapp ?? ""), slug]);
+    [slug, opts.nomeBarbearia.trim(), digitsOnly(opts.whatsapp ?? ""), crypto.randomUUID()]);
   await run(
     "INSERT INTO tenant_contas (tenant_id, email, nome, senha_hash, google_sub) VALUES (?, ?, ?, ?, ?)",
     [slug, email, opts.nomeDono.trim(), opts.senhaHash ?? "", opts.googleSub ?? ""],
@@ -162,9 +172,13 @@ export function registerAuthRoutes(app: any): void {
       }) } } },
       400: { description: "Dados inválidos", content: { "application/json": { schema: ErrorSchema } } },
       409: { description: "E-mail ou nome já em uso", content: { "application/json": { schema: ErrorSchema } } },
+      429: { description: "Muitos cadastros deste endereço", content: { "application/json": { schema: ErrorSchema } } },
     },
   });
   app.openapi(cadastro, async (c: any) => {
+    const chaveIp = `comecar:${ipDoPedido(c)}`;
+    const espera = await segundosBloqueado([chaveIp]);
+    if (espera > 0) return c.json({ error: mensagemBloqueio(espera) }, 429);
     const body = c.req.valid("json");
     const email = (body.email ?? "").trim().toLowerCase();
     if (!EMAIL_RE.test(email)) return c.json({ error: "Informe um e-mail válido." }, 400);
@@ -178,6 +192,7 @@ export function registerAuthRoutes(app: any): void {
       nomeDono: body.nome_dono, email, senhaHash: await hashPin(body.senha),
     });
     if (!criada) return c.json({ error: "Não consegui criar a conta — tente outro nome." }, 409);
+    await registrarTentativa(chaveIp, LIMITE_CADASTRO);
     return c.json({
       token: criada.token, tenant: criada.tenant,
       pagina_url: paginaDaLoja(criada.tenant), painel_url: `/painel?tenant=${criada.tenant}`,
@@ -195,16 +210,26 @@ export function registerAuthRoutes(app: any): void {
         token: z.string(), tenant: z.string(),
       }) } } },
       401: { description: "E-mail ou senha incorretos", content: { "application/json": { schema: ErrorSchema } } },
+      429: { description: "Muitas tentativas", content: { "application/json": { schema: ErrorSchema } } },
     },
   });
   app.openapi(login, async (c: any) => {
     const body = c.req.valid("json");
     const email = (body.email ?? "").trim().toLowerCase();
+    const chaves = [`senha:${email}`, `ip:${ipDoPedido(c)}`];
+    const espera = await segundosBloqueado(chaves);
+    if (espera > 0) return c.json({ error: mensagemBloqueio(espera) }, 429);
     const conta = await get<{ tenant_id: string; senha_hash: string }>(
       "SELECT tenant_id, senha_hash FROM tenant_contas WHERE email = ?", [email],
     );
     if (!conta || !conta.senha_hash || !(await verifyPin(body.senha, conta.senha_hash))) {
+      await registrarTentativa(chaves[0], LIMITE_CONTA);
+      await registrarTentativa(chaves[1], LIMITE_IP);
       return c.json({ error: "E-mail ou senha incorretos." }, 401);
+    }
+    await limparTentativas(chaves[0]);
+    if (hashLegado(conta.senha_hash)) {
+      await run("UPDATE tenant_contas SET senha_hash = ? WHERE email = ?", [await hashPin(body.senha), email]);
     }
     const token = await tokenParaTenant(c, conta.tenant_id);
     if (!token) return c.json({ error: "Conta sem acesso configurado." }, 401);
@@ -256,6 +281,7 @@ export function registerAuthRoutes(app: any): void {
       400: { description: "Dados inválidos", content: { "application/json": { schema: ErrorSchema } } },
       401: { description: "Token Google inválido", content: { "application/json": { schema: ErrorSchema } } },
       409: { description: "Conta já existe", content: { "application/json": { schema: ErrorSchema } } },
+      429: { description: "Muitos cadastros deste endereço", content: { "application/json": { schema: ErrorSchema } } },
       503: { description: "Login com Google desligado", content: { "application/json": { schema: ErrorSchema } } },
     },
   });
@@ -263,6 +289,9 @@ export function registerAuthRoutes(app: any): void {
     if (typeof c.env?.GOOGLE_CLIENT_ID !== "string" || !c.env.GOOGLE_CLIENT_ID) {
       return c.json({ error: "O login com Google ainda não foi configurado." }, 503);
     }
+    const chaveIp = `comecar:${ipDoPedido(c)}`;
+    const espera = await segundosBloqueado([chaveIp]);
+    if (espera > 0) return c.json({ error: mensagemBloqueio(espera) }, 429);
     const body = c.req.valid("json");
     const info = await verificarIdTokenGoogle(c, body.id_token);
     if (!info) return c.json({ error: "Não consegui confirmar sua conta Google — tente de novo." }, 401);
@@ -275,6 +304,7 @@ export function registerAuthRoutes(app: any): void {
       nomeDono: info.nome || info.email, email: info.email, googleSub: info.sub,
     });
     if (!criada) return c.json({ error: "Não consegui criar a conta — tente outro nome." }, 409);
+    await registrarTentativa(chaveIp, LIMITE_CADASTRO);
     return c.json({
       token: criada.token, tenant: criada.tenant,
       pagina_url: paginaDaLoja(criada.tenant), painel_url: `/painel?tenant=${criada.tenant}`,
@@ -290,6 +320,7 @@ export function registerAuthRoutes(app: any): void {
         token: z.string(), tenant: z.string(), pagina_url: z.string(),
       }) } } },
       400: { description: "Slug inválido", content: { "application/json": { schema: ErrorSchema } } },
+      403: { description: "Troca não permitida (já trocou ou plano pago)", content: { "application/json": { schema: ErrorSchema } } },
       409: { description: "Slug em uso", content: { "application/json": { schema: ErrorSchema } } },
     },
   });
@@ -306,6 +337,17 @@ export function registerAuthRoutes(app: any): void {
       return c.json({ error: "O endereço precisa ter só letras, números e hífen (ex.: barbearia-do-carlos)." }, 400);
     }
     if (novo === tenant) return c.json({ error: "Esse já é o endereço da sua barbearia." }, 400);
+    // Uma troca só, e antes do plano pago: depois disso o endereço já está
+    // em cartão, anúncio e cobrança, e quem troca é o suporte.
+    const atual = await get<{ slug_trocado_em: string }>(
+      "SELECT slug_trocado_em FROM tenants WHERE tenant_id = ?", [tenant],
+    );
+    if (!atual || atual.slug_trocado_em) {
+      return c.json({ error: "O endereço já foi trocado uma vez. Para trocar de novo, fale com o suporte." }, 403);
+    }
+    if ((await estadoDoPlano(tenant)).plano === "pago") {
+      return c.json({ error: "Com o plano pago ativo, a troca de endereço é feita pelo suporte." }, 403);
+    }
     const ocupado = await get<{ tenant_id: string }>("SELECT tenant_id FROM tenants WHERE tenant_id = ?", [novo]);
     if (ocupado) return c.json({ error: "Esse endereço já está em uso — escolha outro." }, 409);
     // Renomeia o tenant em TODAS as tabelas (o tenant_id é a chave de
@@ -322,7 +364,7 @@ export function registerAuthRoutes(app: any): void {
     }
     await run("UPDATE owner_auth SET tenant_id = ? WHERE tenant_id = ?", [novo, tenant]);
     await run("UPDATE configuracoes SET tenant_id = ? WHERE tenant_id = ?", [novo, tenant]);
-    await run("UPDATE tenants SET tenant_id = ? WHERE tenant_id = ?", [novo, tenant]);
+    await run("UPDATE tenants SET tenant_id = ?, slug_trocado_em = datetime('now') WHERE tenant_id = ?", [novo, tenant]);
     const token = await tokenParaTenant(c, novo);
     return c.json({ token: token ?? "", tenant: novo, pagina_url: paginaDaLoja(novo) }, 200);
   });

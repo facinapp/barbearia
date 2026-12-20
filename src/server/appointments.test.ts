@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { DatabaseSync } from "node:sqlite";
 import { before, test } from "node:test";
+import { comoDono } from "./test-helpers.ts";
 
 // Bundle the real routes with Vite's own bundler, then exercise them against
 // SQLite through the same StorageBinding contract used by the hosted app.
@@ -32,7 +33,7 @@ async function setup(t: { after: (fn: () => void) => void }) {
   } } };
   const call = async (method: string, path: string, body?: object) => {
     const response = await app.request(path, {
-      method, headers: { "content-type": "application/json" },
+      method, headers: { "content-type": "application/json", ...(await comoDono(db, path)) },
       ...(body ? { body: JSON.stringify(body) } : {}),
     }, env);
     return { status: response.status, body: await response.json() };

@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { DatabaseSync } from "node:sqlite";
 import { before, test } from "node:test";
 import { todayBusiness, shiftBusinessDate } from "../shared/business-time.ts";
+import { comoDono } from "./test-helpers.ts";
 
 // Bundle das rotas reais (mesmo padrão de appointments.test.ts).
 const require = createRequire(import.meta.url);
@@ -35,7 +36,7 @@ async function setup(t: { after: (fn: () => void) => void }, extraEnv: Record<st
   };
   const call = async (method: string, path: string, body?: object, headers?: Record<string, string>) => {
     const response = await app.request(path, {
-      method, headers: { "content-type": "application/json", ...(headers ?? {}) },
+      method, headers: { "content-type": "application/json", ...(await comoDono(db, path, headers)) },
       ...(body ? { body: JSON.stringify(body) } : {}),
     }, env);
     return { status: response.status, body: await response.json() };
@@ -65,14 +66,35 @@ function tomorrowISO(): string {
 
 // ── 1. Autenticação ────────────────────────────────────────────────
 
-test("auth: sem PIN, status diz que não há login e o painel segue aberto (piloto)", async (t) => {
+test("auth: sem PIN, status diz que não há login e o painel fica fechado (sem modo piloto)", async (t) => {
   const { call } = await setup(t);
   const status = await call("GET", "/api/owner/status");
   assert.equal(status.status, 200);
   assert.equal(status.body.configurado, false);
   assert.equal(status.body.fonte, null);
   assert.equal((await call("POST", "/api/owner/login", { pin: "1234" })).status, 503);
-  assert.equal((await call("GET", "/api/clients")).status, 200);
+  assert.equal((await call("GET", "/api/clients", undefined, { authorization: "" })).status, 401);
+});
+
+test("auth: setup só cria o primeiro PIN do piloto; slug que não existe não é reservado", async (t) => {
+  const { call } = await setup(t);
+  // Slug que ainda não existe: ninguém cria um PIN para ele.
+  assert.equal((await call("POST", "/api/owner/setup?tenant=loja-futura", { pin: "1234" })).status, 404);
+  assert.equal((await call("POST", "/api/owner/setup", { pin: "1234" }, { "x-facin-tenant": "loja-futura" })).status, 404);
+  // Depois que existe algum dono no banco, o piloto também não é mais criável por aqui.
+  assert.equal((await call("POST", "/api/owner/setup", { pin: "1234" })).status, 201);
+  assert.equal((await call("POST", "/api/owner/setup?tenant=outra", { pin: "1234" })).status, 404);
+});
+
+test("auth: PIN errado 5 vezes bloqueia o login, mesmo com o PIN certo depois", async (t) => {
+  const { call } = await setup(t);
+  assert.equal((await call("POST", "/api/owner/setup", { pin: "1234" })).status, 201);
+  for (let i = 0; i < 5; i++) {
+    assert.equal((await call("POST", "/api/owner/login", { pin: "0000" })).status, 401);
+  }
+  const bloqueado = await call("POST", "/api/owner/login", { pin: "1234" });
+  assert.equal(bloqueado.status, 429);
+  assert.match(bloqueado.body.error, /Muitas tentativas/);
 });
 
 test("auth: criar PIN bloqueia o painel sem token; token abre; PIN errado dá 401", async (t) => {
@@ -94,10 +116,11 @@ test("auth: criar PIN bloqueia o painel sem token; token abre; PIN errado dá 40
   assert.equal((await call("POST", "/api/owner/setup", { pin: "12" })).status, 409);
 
   // Sem token, tudo do dono é 401 — leitura e escrita.
-  assert.equal((await call("GET", "/api/clients")).status, 401);
-  assert.equal((await call("GET", "/api/stats")).status, 401);
-  assert.equal((await call("GET", "/api/caixa-do-dia")).status, 401);
-  assert.equal((await call("POST", "/api/clients", { name: "X", phone: "(11) 99999-9999" })).status, 401);
+  const anon = { authorization: "" };
+  assert.equal((await call("GET", "/api/clients", undefined, anon)).status, 401);
+  assert.equal((await call("GET", "/api/stats", undefined, anon)).status, 401);
+  assert.equal((await call("GET", "/api/caixa-do-dia", undefined, anon)).status, 401);
+  assert.equal((await call("POST", "/api/clients", { name: "X", phone: "(11) 99999-9999" }, anon)).status, 401);
   // A agenda pública continua aberta sem token.
   assert.equal((await call("GET", "/api/public/servicos")).status, 200);
   assert.equal((await call("GET", "/api/public/loja")).status, 200);
@@ -117,18 +140,13 @@ test("auth: criar PIN bloqueia o painel sem token; token abre; PIN errado dá 40
   assert.equal((await call("GET", "/api/clients", undefined, outro)).status, 401);
 });
 
-test("auth: PIN + segredo no ambiente mandam (fonte env)", async (t) => {
+test("auth: PIN no ambiente não vale mais (seria o mesmo PIN para todas as barbearias)", async (t) => {
   const { call } = await setup(t, { FACIN_OWNER_PIN: "4321", FACIN_JWT_SECRET: "segredo-de-teste-bem-longo" });
   const status = await call("GET", "/api/owner/status");
-  assert.equal(status.body.configurado, true);
-  assert.equal(status.body.fonte, "env");
-  assert.equal((await call("POST", "/api/owner/setup", { pin: "1234" })).status, 409);
-  assert.equal((await call("POST", "/api/owner/login", { pin: "0000" })).status, 401);
-  const login = await call("POST", "/api/owner/login", { pin: "4321" });
-  assert.equal(login.status, 200);
-  const auth = { Authorization: `Bearer ${login.body.token}` };
-  assert.equal((await call("GET", "/api/clients", undefined, auth)).status, 200);
-  assert.equal((await call("GET", "/api/clients")).status, 401);
+  assert.equal(status.body.configurado, false);
+  assert.equal(status.body.fonte, null);
+  assert.equal((await call("POST", "/api/owner/login", { pin: "4321" })).status, 503);
+  assert.equal((await call("GET", "/api/clients", undefined, { authorization: "" })).status, 401);
 });
 
 test("auth: PIN é guardado como hash, nunca em texto claro", async (t) => {
@@ -137,7 +155,7 @@ test("auth: PIN é guardado como hash, nunca em texto claro", async (t) => {
   const row = db.prepare("SELECT pin_hash, jwt_secret FROM owner_auth WHERE tenant_id = 'default'").get() as { pin_hash: string; jwt_secret: string };
   assert.ok(row);
   assert.ok(!row.pin_hash.includes("1234"), "o hash não pode conter o PIN");
-  assert.ok(row.pin_hash.includes("$"), "formato sal$hash");
+  assert.ok(row.pin_hash.startsWith("pbkdf2$100000$"), "formato pbkdf2$iterações$sal$hash");
   assert.ok(row.jwt_secret.length >= 32, "segredo gerado pelo servidor");
 });
 

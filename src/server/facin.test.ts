@@ -8,6 +8,7 @@ import { buildPixPayload, validatePixPayload } from "./lib/pix.ts";
 import { buildWhatsAppLink, reminderMessage } from "./lib/whatsapp.ts";
 import { resolveTenantId, DEFAULT_TENANT } from "./lib/tenancy.ts";
 import { signOwnerToken, verifyOwnerToken } from "./lib/owner-crypto.ts";
+import { comoDono } from "./test-helpers.ts";
 
 // Bundle das rotas reais (mesmo padrão de appointments.test.ts).
 const require = createRequire(import.meta.url);
@@ -36,7 +37,7 @@ async function setup(t: { after: (fn: () => void) => void }) {
   } } };
   const call = async (method: string, path: string, body?: object, headers?: Record<string, string>) => {
     const response = await app.request(path, {
-      method, headers: { "content-type": "application/json", ...(headers ?? {}) },
+      method, headers: { "content-type": "application/json", ...(await comoDono(db, path, headers)) },
       ...(body ? { body: JSON.stringify(body) } : {}),
     }, env);
     return { status: response.status, body: await response.json() };

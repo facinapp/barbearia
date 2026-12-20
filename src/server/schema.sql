@@ -167,6 +167,10 @@ CREATE TABLE IF NOT EXISTS configuracoes (
   clube_preco REAL NOT NULL DEFAULT 0,
   clube_cortes_mes INTEGER NOT NULL DEFAULT 0,
   clube_ativo INTEGER NOT NULL DEFAULT 0,
+  -- Pix da PRÓPRIA barbearia (nunca da facin): sem chave, sem Pix na agenda.
+  pix_chave TEXT NOT NULL DEFAULT '',
+  pix_nome TEXT NOT NULL DEFAULT '',
+  pix_cidade TEXT NOT NULL DEFAULT '',
   updated_at TEXT DEFAULT (datetime('now'))
 );
 
@@ -236,8 +240,11 @@ CREATE TABLE IF NOT EXISTS tenants (
   tenant_id TEXT PRIMARY KEY,
   nome TEXT NOT NULL DEFAULT '',
   whatsapp TEXT NOT NULL DEFAULT '',
-  -- Conta no thelinkpays: o tenant_id da criação. Não muda com o slug.
+  -- Conta no thelinkpays: id aleatório gerado na criação. Não muda com o slug
+  -- e nunca se repete (tenants antigos guardam o slug da criação).
   conta_id TEXT NOT NULL DEFAULT '',
+  -- Quando o dono trocou o endereço (só pode uma vez, antes de pagar).
+  slug_trocado_em TEXT NOT NULL DEFAULT '',
   created_at TEXT DEFAULT (datetime('now'))
 );
 
@@ -328,3 +335,13 @@ CREATE INDEX IF NOT EXISTS idx_vendas_tenant ON vendas_produtos(tenant_id, appoi
 CREATE INDEX IF NOT EXISTS idx_clube_pagamentos_tenant ON clube_pagamentos(tenant_id, client_id);
 CREATE INDEX IF NOT EXISTS idx_folgas_tenant_staff ON folgas_profissional(tenant_id, staff_id);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_folgas_unica ON folgas_profissional(tenant_id, staff_id, dia_semana);
+
+-- Limite de tentativas (login por PIN/senha e cadastro). Uma linha por
+-- chave ("pin:<tenant>", "senha:<email>", "ip:<ip>", "comecar:<ip>").
+-- Tempos em milissegundos desde 1970.
+CREATE TABLE IF NOT EXISTS tentativas_login (
+  chave TEXT PRIMARY KEY,
+  tentativas INTEGER NOT NULL DEFAULT 0,
+  janela_inicio INTEGER NOT NULL DEFAULT 0,
+  bloqueado_ate INTEGER NOT NULL DEFAULT 0
+);

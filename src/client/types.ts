@@ -196,6 +196,10 @@ export interface Settings {
   clube_preco: number;
   clube_cortes_mes: number;
   clube_ativo: boolean;
+  /** Pix da própria barbearia. Sem chave, a agenda não mostra Pix. */
+  pix_chave: string;
+  pix_nome: string;
+  pix_cidade: string;
 }
 
 /** Um item da fila de WhatsApp MANUAL (nada é enviado sozinho). */

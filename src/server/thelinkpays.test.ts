@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { DatabaseSync } from "node:sqlite";
 import { before, test } from "node:test";
 import { superficieDoEndereco, slugReservado } from "../shared/rotas.ts";
+import { comoDono } from "./test-helpers.ts";
 
 // thelinkpays + multi-tenant por endereço. O SDK de verdade ainda não está
 // no repositório: aqui o arquivo lib/thelinkpays-sdk.ts é trocado, no
@@ -79,7 +80,7 @@ async function setup(t: { after: (fn: () => void) => void }, extraEnv: Record<st
   };
   const call = async (method: string, path: string, body?: object, headers?: Record<string, string>) => {
     const response = await app.request(`https://barbearia.facin.app${path}`, {
-      method, headers: { "content-type": "application/json", ...(headers ?? {}) },
+      method, headers: { "content-type": "application/json", ...(await comoDono(db, path, headers)) },
       ...(body ? { body: JSON.stringify(body) } : {}),
     }, env);
     return { status: response.status, body: await response.json() };
@@ -94,6 +95,12 @@ async function criarBarbearia(call: Awaited<ReturnType<typeof setup>>["call"], n
   assert.equal(r.status, 201, JSON.stringify(r.body));
   const tenant: string = r.body.tenant;
   return { tenant, auth: { Authorization: `Bearer ${r.body.token}`, "x-facin-tenant": tenant } };
+}
+
+function contaDe(db: DatabaseSync, tenant: string): string {
+  const row = db.prepare("SELECT conta_id FROM tenants WHERE tenant_id = ?").get(tenant) as { conta_id: string } | undefined;
+  assert.ok(row?.conta_id, "o tenant precisa ter conta_id");
+  return row!.conta_id;
 }
 
 let seq = 0;
@@ -135,16 +142,18 @@ test("cadastro: nome igual a uma rota do app ganha sufixo; trocar o slug para ro
 
 // ── thelinkpays ────────────────────────────────────────────────────
 
-test("thelinkpays: limite vem do plan.limits, conta é o tenant e o uso vai junto", async (t) => {
+test("thelinkpays: limite vem do plan.limits, conta é o conta_id do tenant e o uso vai junto", async (t) => {
   const { db, call } = await setup(t);
   const { tenant, auth } = await criarBarbearia(call);
+  const conta = contaDe(db, tenant);
+  assert.match(conta, /^[0-9a-f-]{36}$/, "conta aleatória, nunca o slug");
   const antes = await call("GET", "/api/plano", undefined, auth);
   assert.equal(antes.body.plano.cobranca, "thelinkpays");
   assert.equal(antes.body.plano.teto, 2);
   assert.equal(antes.body.plano.teto_gratis, 2);
   assert.equal(antes.body.plano.upgrade_disponivel, true);
   const ultima = fake().chamadas.at(-1)!;
-  assert.deepEqual(ultima, { account: tenant, metric: "agendamentos_mes", used: 0 });
+  assert.deepEqual(ultima, { account: conta, metric: "agendamentos_mes", used: 0 });
 
   await concluirAgendamentos(db, call, tenant, auth, 2);
   const depois = await call("GET", "/api/plano", undefined, auth);
@@ -154,11 +163,12 @@ test("thelinkpays: limite vem do plan.limits, conta é o tenant e o uso vai junt
 });
 
 test("thelinkpays: upgrade devolve o link e a volta atualiza o plano para pago", async (t) => {
-  const { call } = await setup(t);
+  const { db, call } = await setup(t);
   const { tenant, auth } = await criarBarbearia(call);
+  const conta = contaDe(db, tenant);
   const up = await call("POST", "/api/plano/upgrade", undefined, auth);
   assert.equal(up.status, 200, JSON.stringify(up.body));
-  assert.equal(up.body.url, `https://thelinkpays.com/u/teste-${tenant}`);
+  assert.equal(up.body.url, `https://thelinkpays.com/u/teste-${conta}`);
   assert.equal(fake().upgrades[0].returnUrl, "https://barbearia.facin.app/plano?voltou_do_upgrade=1");
 
   // Pagou no thelinkpays: o plano deixa de ser free e não tem limite.
@@ -166,13 +176,13 @@ test("thelinkpays: upgrade devolve o link e a volta atualiza o plano para pago",
   fake().limits = {};
   const volta = await call("POST", "/api/plano/atualizar", undefined, auth);
   assert.equal(volta.status, 200);
-  assert.deepEqual(fake().refreshes, [tenant]);
+  assert.deepEqual(fake().refreshes, [conta]);
   assert.equal(volta.body.plano.plano, "pago");
   assert.equal(volta.body.plano.teto, null);
   assert.equal(volta.body.plano.upgrade_disponivel, false);
   assert.equal(volta.body.plano.recursos.venda_produtos, true);
   // Upgrade e atualizar são do dono: sem token, 401.
-  assert.equal((await call("POST", "/api/plano/upgrade", undefined, { "x-facin-tenant": tenant })).status, 401);
+  assert.equal((await call("POST", "/api/plano/upgrade", undefined, { "x-facin-tenant": tenant, authorization: "" })).status, 401);
 });
 
 test("thelinkpays fora do ar: sem resposta anterior libera; com resposta anterior reaproveita", async (t) => {
@@ -200,13 +210,19 @@ test("thelinkpays fora do ar: sem resposta anterior libera; com resposta anterio
   }
 });
 
-test("thelinkpays: trocar o slug não troca a conta de cobrança", async (t) => {
-  const { call } = await setup(t);
+test("thelinkpays: trocar o slug não troca a conta; quem pega o slug antigo ganha outra conta", async (t) => {
+  const { db, call } = await setup(t);
   const { tenant, auth } = await criarBarbearia(call);
+  const conta = contaDe(db, tenant);
   const troca = await call("POST", "/api/tenants/slug", { novo_slug: "navalha-nova" }, auth);
   assert.equal(troca.status, 200, JSON.stringify(troca.body));
   await call("GET", "/api/plano", undefined, { Authorization: `Bearer ${troca.body.token}`, "x-facin-tenant": "navalha-nova" });
-  assert.equal(fake().chamadas.at(-1)!.account, tenant);
+  assert.equal(fake().chamadas.at(-1)!.account, conta);
+  // Outra barbearia com o mesmo nome fica com o slug antigo, mas nunca com a
+  // conta (nem o plano pago) da primeira.
+  const segunda = await criarBarbearia(call);
+  assert.equal(segunda.tenant, tenant);
+  assert.notEqual(contaDe(db, segunda.tenant), conta);
 });
 
 test("sem THELINKPAYS_SECRET: plano manual, sem upgrade online", async (t) => {

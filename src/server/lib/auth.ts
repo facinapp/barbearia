@@ -1,27 +1,23 @@
 /**
- * Auth do dono — JWT por produto, segredo nunca compartilhado entre subdomínios.
+ * Auth do dono: JWT por tenant, segredo guardado no D1 (`owner_auth`).
  *
- * Duas fontes de credencial, nesta ordem:
- *   1. Ambiente — `FACIN_OWNER_PIN` (texto) + `FACIN_JWT_SECRET`. É o caminho
- *      de produção quando o dono já tem PIN e segredo definidos no Worker.
- *   2. D1 — tabela `owner_auth` (uma linha por tenant). É o caminho da
- *      primeira entrada: sem PIN configurado em lugar nenhum, a tela de
- *      login oferece "Criar PIN de acesso". O PIN é guardado SÓ como hash
- *      (sal aleatório + SHA-256, formato `sal$hash`), nunca em texto claro,
- *      e o segredo JWT é gerado pelo servidor (32 bytes aleatórios).
+ * Cada tenant tem uma linha em `owner_auth` com o segredo que assina o token
+ * dele (32 bytes aleatórios) e, quando o dono usa PIN, o hash do PIN. Contas
+ * de e-mail/senha ou Google têm a linha com `pin_hash` vazio.
  *
- * Sem credencial em nenhuma das fontes, as rotas do dono operam em modo
- * piloto (sem bloqueio) — é assim que o piloto roda local e em staging
- * até o dono criar o PIN. A partir do momento em que o PIN existe
- * (ambiente ou D1), TODAS as rotas do dono exigem o token.
+ * Não existe modo aberto: sem token válido do próprio tenant, as rotas do
+ * dono respondem 401. Também não existe PIN global por variável de ambiente
+ * (FACIN_OWNER_PIN/FACIN_JWT_SECRET foram removidos): um PIN do Worker valeria
+ * para todas as barbearias.
  *
  * Assinatura HMAC-SHA256 via WebCrypto — funciona no Workers e no Node.
  */
 import { get, run } from "../db.js";
 // Criptografia pura vive em owner-crypto.ts (sem import de banco) —
 // re-exportada aqui para as rotas continuarem importando de auth.js.
-export { isValidPin, hashPin, verifyPin, generateJwtSecret, signOwnerToken, verifyOwnerToken } from "./owner-crypto.js";
-import { hashPin, verifyPin, generateJwtSecret, signOwnerToken, verifyOwnerToken } from "./owner-crypto.js";
+export { isValidPin, hashPin, verifyPin, hashLegado, generateJwtSecret, signOwnerToken, verifyOwnerToken } from "./owner-crypto.js";
+import { hashPin, verifyPin, hashLegado, generateJwtSecret, verifyOwnerToken } from "./owner-crypto.js";
+import { DEFAULT_TENANT } from "./tenancy.js";
 
 export interface OwnerAuthRow {
   tenant_id: string;
@@ -38,6 +34,18 @@ export async function getOwnerAuth(tenant: string): Promise<OwnerAuthRow | null>
   }
 }
 
+/**
+ * Primeiro PIN do tenant piloto (`default`), só numa instalação nova, quando
+ * ainda não existe nenhuma linha em `owner_auth`. Barbearias de verdade nascem
+ * em /comecar já com a linha criada, então nunca passam por aqui, e um slug
+ * que ainda não existe não pode ser "reservado" criando um PIN para ele.
+ */
+export async function podeCriarPrimeiroPin(tenant: string): Promise<boolean> {
+  if (tenant !== DEFAULT_TENANT) return false;
+  const any = await get<{ count: number }>("SELECT COUNT(*) as count FROM owner_auth").catch(() => null);
+  return (any?.count ?? 0) === 0;
+}
+
 /** Cria a credencial do dono no D1. Retorna null se já existir uma. */
 export async function createOwnerAuth(tenant: string, pin: string): Promise<OwnerAuthRow | null> {
   const existing = await getOwnerAuth(tenant);
@@ -50,73 +58,48 @@ export async function createOwnerAuth(tenant: string, pin: string): Promise<Owne
   return row;
 }
 
-export type OwnerAuthSource = "env" | "d1" | null;
+export type OwnerAuthSource = "d1" | null;
 
-/**
- * De onde vem a credencial do dono neste ambiente/tenant.
- * "env" quando PIN + segredo estão nas variáveis do Worker; "d1" quando a
- * linha existe no banco; null quando nada foi configurado (modo piloto).
- */
-export async function ownerAuthSource(c: { env?: Record<string, unknown> }, tenant: string): Promise<OwnerAuthSource> {
-  const pin = c.env?.FACIN_OWNER_PIN;
-  const secret = c.env?.FACIN_JWT_SECRET;
-  if (typeof pin === "string" && pin.length > 0 && typeof secret === "string" && secret.length > 0) return "env";
+/** "d1" quando o tenant tem linha em `owner_auth`; null quando não tem. */
+export async function ownerAuthSource(_c: unknown, tenant: string): Promise<OwnerAuthSource> {
   const row = await getOwnerAuth(tenant);
   return row ? "d1" : null;
 }
 
-/** Segredo que assina os tokens: do ambiente, ou o gerado na primeira entrada (D1). */
-export async function resolveOwnerSecret(c: { env?: Record<string, unknown> }, tenant: string): Promise<string | null> {
-  const secret = c.env?.FACIN_JWT_SECRET;
-  if (typeof secret === "string" && secret.length > 0) return secret;
+/** Segredo que assina os tokens do tenant (gerado na criação, no D1). */
+export async function resolveOwnerSecret(_c: unknown, tenant: string): Promise<string | null> {
   const row = await getOwnerAuth(tenant);
   return row?.jwt_secret ?? null;
 }
 
-/** Confere o PIN contra a fonte configurada (texto no ambiente, hash no D1). */
-export async function verifyOwnerPin(c: { env?: Record<string, unknown> }, tenant: string, pin: string): Promise<boolean> {
-  const envPin = c.env?.FACIN_OWNER_PIN;
-  const envSecret = c.env?.FACIN_JWT_SECRET;
-  if (typeof envPin === "string" && envPin.length > 0 && typeof envSecret === "string" && envSecret.length > 0) {
-    return pin === envPin;
-  }
+/** Confere o PIN do tenant. Um hash no formato antigo é refeito em PBKDF2. */
+export async function verifyOwnerPin(_c: unknown, tenant: string, pin: string): Promise<boolean> {
   const row = await getOwnerAuth(tenant);
-  if (!row) return false;
-  return verifyPin(pin, row.pin_hash);
+  if (!row || !row.pin_hash) return false;
+  if (!(await verifyPin(pin, row.pin_hash))) return false;
+  if (hashLegado(row.pin_hash)) {
+    await run("UPDATE owner_auth SET pin_hash = ? WHERE tenant_id = ?", [await hashPin(pin), tenant]).catch(() => undefined);
+  }
+  return true;
 }
 
 /**
  * Guarda das rotas do dono. Retorna `null` quando autorizado, ou um
- * `Response` 401/503 quando não. Sem credencial configurada em nenhuma
- * fonte, retorna `null` (modo piloto — ver o cabeçalho deste arquivo).
+ * `Response` 401 quando não. O token só vale se foi assinado com o segredo
+ * deste tenant e traz este tenant no claim.
  */
 export async function requireOwner(c: {
   env?: Record<string, unknown>;
   req?: { header?: (name: string) => string | undefined };
   json?: (body: unknown, status: number) => Response;
 }, tenant: string): Promise<Response | null> {
-  // A guarda é só o login do próprio app (token JWT por tenant). O
-  // Cloudflare Access não entra aqui: cada dono pagante teria que ser
-  // liberado à mão no Zero Trust.
+  const negado = () => (c.json
+    ? c.json({ error: "Não autorizado — faça login como dono." }, 401)
+    : new Response(JSON.stringify({ error: "Não autorizado." }), { status: 401 }));
   const secret = await resolveOwnerSecret(c, tenant);
-  if (!secret) {
-    // Modo piloto SÓ quando ninguém configurou auth neste produto. Se
-    // algum tenant já tem PIN, um tenant sem PIN não fica aberto — um
-    // token de outro tenant não pode abrir os dados dele.
-    const any = await get<{ count: number }>("SELECT COUNT(*) as count FROM owner_auth").catch(() => null);
-    if ((any?.count ?? 0) > 0) {
-      return c.json
-        ? c.json({ error: "Não autorizado — faça login como dono." }, 401)
-        : new Response(JSON.stringify({ error: "Não autorizado." }), { status: 401 });
-    }
-    return null;
-  }
+  if (!secret) return negado();
   const auth = c.req?.header?.("authorization") ?? "";
   const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
-  if (!token || !(await verifyOwnerToken(token, secret, tenant))) {
-    return c.json
-      ? c.json({ error: "Não autorizado — faça login como dono." }, 401)
-      : new Response(JSON.stringify({ error: "Não autorizado." }), { status: 401 });
-  }
+  if (!token || !(await verifyOwnerToken(token, secret, tenant))) return negado();
   return null;
 }

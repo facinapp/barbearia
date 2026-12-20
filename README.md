@@ -26,7 +26,7 @@ Um slug nunca pode ser o nome de uma rota do app (`painel`, `comecar`, `plano`..
 - **Painel do dono**: Hoje com o caixa do dia (total, formas de pagamento e comissão por barbeiro), agenda por profissional, clientes, profissionais, serviços, mensagens, configurações e plano.
 - **Anti-conflito**: o mesmo profissional não é marcado duas vezes no mesmo horário, a não ser que o dono aceite a sobreposição.
 - **WhatsApp manual**: o app prepara a confirmação e os lembretes, e o dono toca para enviar pelo `wa.me`. Nada é enviado sozinho.
-- **Pix**: BR Code com o valor do cadastro do serviço, sinal opcional (fixo ou %), confirmado à mão.
+- **Pix**: BR Code com a chave Pix da própria barbearia (em Configurações) e o valor do cadastro do serviço, sinal opcional (fixo ou %), confirmado à mão.
 - **Retenção**: lembrete de retorno, venda de produtos com estoque e clube de assinaturas da barbearia.
 
 ## Uma barbearia por conta
@@ -35,11 +35,17 @@ Todas as tabelas têm `tenant_id`, e toda query filtra por ele. O cadastro (`POS
 
 O tenant de cada pedido vem do token do dono (painel) ou do endereço `/<slug>` (páginas públicas). Um token de uma barbearia nunca abre outra: o servidor confere o tenant do token.
 
-O tenant `default` é o do piloto, com login por PIN. Ele continua existindo, mas não tem página `/<slug>`.
+O tenant `default` é o do piloto, com login por PIN. Ele continua existindo, mas não tem página `/<slug>`. O primeiro PIN dele só pode ser criado numa instalação nova, quando ainda não há nenhum dono no banco. Um slug que não existe nunca recebe PIN.
+
+Os ids que chegam no corpo de um pedido (cliente, profissional) são conferidos contra o tenant, e todo JOIN filtra `tenant_id`. Nome, WhatsApp e Pix das variáveis do Worker só valem para o piloto. Cada barbearia cadastrada usa os dados dela.
 
 ## Login do dono
 
-O login é do próprio app: e-mail e senha (sempre), ou Google quando `GOOGLE_CLIENT_ID` estiver definido. O resultado é um JWT por tenant. O Cloudflare Access não é usado para os donos, porque cada um teria que ser liberado à mão no Zero Trust. Se a equipe facin quiser o Access, ele pode proteger outra coisa, mas não o `/painel`.
+O login é do próprio app: e-mail e senha (sempre), ou Google quando `GOOGLE_CLIENT_ID` estiver definido. O resultado é um JWT por tenant. Sem token válido, toda rota do dono responde 401: não existe modo piloto aberto nem PIN global por variável de ambiente.
+
+- **Senhas e PINs** ficam em PBKDF2-SHA256 (100 mil iterações). Um hash antigo (`sal$sha256`) é trocado no próximo login certo.
+- **Limite de tentativas** (tabela `tentativas_login` no D1): 5 erros por e-mail ou por PIN, ou 20 por IP, em 15 minutos, bloqueiam o login por um tempo. O cadastro aceita 5 contas por IP por hora.
+- **Troca de endereço**: uma vez só, e antes do plano pago. Depois disso, quem troca é o suporte. O Cloudflare Access não é usado para os donos, porque cada um teria que ser liberado à mão no Zero Trust. Se a equipe facin quiser o Access, ele pode proteger outra coisa, mas não o `/painel`.
 
 ## Plano grátis e assinatura (thelinkpays)
 
@@ -49,7 +55,8 @@ Toda a integração passa por `src/server/lib/cobranca.ts`. O resto do app só c
 - **Antes de criar um agendamento** (painel ou agenda pública), o app chama `canUse(conta, "agendamentos_mes", usado)`. O limite vem de `plan.limits.agendamentos_mes`, definido em Studio › Apps, e não de um número no código.
 - **Ao atingir o limite**: 72 horas de carência com tudo funcionando. Depois, só novos agendamentos pausam até virar o mês ou até assinar. Caixa, agenda já marcada e dados nunca travam. No painel, a tentativa leva para a tela Plano.
 - **Upgrade**: o botão "Fazer upgrade" em `/plano` chama `upgradeUrl(conta, "https://<host>/plano?voltou_do_upgrade=1")`. O link vale 30 minutos. Na volta, o app chama `refresh(conta)` e mostra o plano novo.
-- **A conta no thelinkpays** é o tenant da criação, guardado em `tenants.conta_id`. Ela não muda quando o dono troca o slug.
+- **A conta no thelinkpays** é um id aleatório gerado na criação, guardado em `tenants.conta_id`. Ela não muda quando o dono troca o slug, e quem pegar um slug antigo ganha outra conta.
+- **Rotas públicas** (página e agenda) consultam o plano, e uma resposta do thelinkpays vale 60 segundos para o mesmo uso. Assim, uma visita não vira uma chamada ao thelinkpays.
 - **Se o thelinkpays não responder**, vale a última resposta daquela conta. Sem nenhuma resposta anterior, o app libera e registra o erro.
 - **Sem `THELINKPAYS_SECRET` ou sem o SDK** (local, testes, staging), vale o plano manual: teto local de `plano-config.ts` e ativação do pago pelo suporte (`POST /api/suporte/plano`).
 
@@ -58,7 +65,7 @@ Toda a integração passa por `src/server/lib/cobranca.ts`. O resto do app só c
 1. Em Studio › Apps, cadastre o app com o endereço `/comecar` e o limite de `agendamentos_mes`.
 2. Troque `src/server/lib/thelinkpays-sdk.ts` pelo arquivo do SDK entregue lá. Ele precisa exportar `SDK_INSTALADO = true` e `criarSdk({ secret, baseUrl })` com `canUse`, `upgradeUrl` e `refresh`. Se os nomes forem outros, ajuste só esse arquivo ou `decisaoDoSdk` em `cobranca.ts`.
 3. `wrangler secret put THELINKPAYS_SECRET` com a chave `tlp_sk_...`. A chave nunca vai para o navegador nem para o `wrangler.toml`.
-4. Aplique a migração `src/server/migrations/005-thelinkpays.sql` no D1 de produção.
+4. Aplique as migrações `src/server/migrations/005-thelinkpays.sql` e `006-seguranca.sql` no D1 de produção.
 
 ## Como rodar local
 
@@ -78,8 +85,7 @@ pnpm build    # build de produção da UI
 | `GOOGLE_CLIENT_ID` | Liga o "Entrar com Google". Sem ele, só e-mail e senha |
 | `FACIN_SHOP_NAME` | Nome da barbearia do piloto |
 | `FACIN_WHATSAPP` | WhatsApp do piloto (só dígitos, com DDI) |
-| `FACIN_PIX_CHAVE`, `FACIN_PIX_NOME`, `FACIN_PIX_CIDADE` | Pix do piloto. Sem a chave, o Pix não aparece |
-| `FACIN_OWNER_PIN`, `FACIN_JWT_SECRET` | PIN e segredo do piloto (opcionais; sem eles o PIN fica no D1) |
+| `FACIN_PIX_CHAVE`, `FACIN_PIX_NOME`, `FACIN_PIX_CIDADE` | Pix só do piloto (`default`). As barbearias cadastram o Pix delas em Configurações |
 | `FACIN_SUPORTE_TOKEN` | Liga a ativação manual do plano pelo suporte |
 | `FACIN_SUPORTE_WHATSAPP` | WhatsApp do suporte na tela Plano (só no plano manual) |
 

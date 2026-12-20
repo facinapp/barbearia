@@ -2,7 +2,7 @@
  * Pix copia-e-cola (BR Code / EMV) — função pura, sem inventar preço.
  *
  * O valor SEMPRE vem do cadastro do serviço feito pelo dono (soma dos
- * serviços do agendamento). Sem chave Pix configurada (`FACIN_PIX_CHAVE`),
+ * serviços do agendamento). Sem chave Pix nas configurações da barbearia,
  * nenhum código é gerado — a UI simplesmente não mostra o Pix.
  */
 

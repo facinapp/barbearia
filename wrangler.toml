@@ -8,10 +8,10 @@ binding = "DB"
 database_name = "db-barbearia"
 database_id = "52fa1fee-e6dd-47dc-b599-e9376163ee92"
 
-# Staging (workers.dev) — piloto, sem dado real. As vars que precisam de
-# valor real do Tales (FACIN_PIX_CHAVE, FACIN_WHATSAPP, FACIN_OWNER_PIN,
-# FACIN_JWT_SECRET) ficam AUSENTES de propósito: sem elas o código opera em
-# modo piloto e Pix/WhatsApp simplesmente não aparecem.
+# Staging (workers.dev) — piloto, sem dado real. FACIN_PIX_* e
+# FACIN_WHATSAPP só valeriam para o tenant piloto ("default") e ficam
+# AUSENTES de propósito. Cada barbearia cadastra o próprio Pix e WhatsApp em
+# Configurações. Não existe mais PIN global (FACIN_OWNER_PIN/FACIN_JWT_SECRET).
 # Cada barbearia é um tenant criado no cadastro (/comecar); não há mais
 # FACIN_TENANT_ID fixo. Sem tenant no pedido, vale o "default" do piloto.
 #

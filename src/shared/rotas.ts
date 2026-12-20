@@ -12,8 +12,12 @@ export const ROTAS_RESERVADAS: readonly string[] = [
   // painel do dono (uma rota por tela, ver hooks/use-router.ts)
   "painel", "dashboard", "calendar", "appointments", "clients", "staff",
   "services", "products", "messages", "settings", "plano",
-  // o tenant do piloto e nomes que confundiriam o cliente
+  // o tenant do piloto e nomes que confundiriam o cliente ou imitariam o app
   "default", "admin", "suporte", "facin", "upgrade",
+  "ajuda", "contato", "termos", "pagamento", "pagar", "checkout", "assinatura",
+  "conta", "cadastro", "cadastrar", "sair", "logout", "signup", "signin",
+  "recuperar", "senha", "oficial", "www", "app", "status", "blog", "docs",
+  "thelinkpays", "pix", "whatsapp", "seguranca", "sobre", "precos", "planos",
 ];
 
 export function slugReservado(slug: string): boolean {

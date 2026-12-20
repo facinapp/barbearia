@@ -51,7 +51,7 @@ async function listMensagens(tenant: string) {
       `SELECT e.id, e.client_id, c.name as client_name, c.phone as client_phone,
               e.status, e.enviado_em
        FROM mensagem_envios e
-       LEFT JOIN clients c ON c.id = e.client_id
+       LEFT JOIN clients c ON c.id = e.client_id AND c.tenant_id = e.tenant_id
        WHERE e.tenant_id = ? AND e.mensagem_id = ?
        ORDER BY c.name ASC`,
       [tenant, row.id],

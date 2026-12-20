@@ -3,11 +3,12 @@
  *
  * GET  /api/owner/status   { configurado, fonte } — público, sem token.
  *                           Diz à tela de login se o dono já tem PIN
- *                           ("env" ou "d1") ou se é a primeira entrada.
- * POST /api/owner/setup    { pin } -> { token } — cria o PIN UMA vez,
- *                           quando nada está configurado. O PIN é guardado
- *                           só como hash e o segredo JWT é gerado aqui.
- * POST /api/owner/login    { pin } -> { token } (PIN do ambiente ou do D1)
+ *                           ("d1") ou se é a primeira entrada.
+ * POST /api/owner/setup    { pin } -> { token } — cria o PIN do tenant
+ *                           piloto numa instalação nova (sem nenhum dono
+ *                           ainda). Barbearias novas nascem em /comecar.
+ * POST /api/owner/login    { pin } -> { token } (PIN do D1, com limite de
+ *                           tentativas por tenant e por IP)
  * GET  /api/owner/me       { ok, tenant } — confere se o token vale
  * GET  /api/caixa-do-dia   total de hoje, por status, por forma de
  *                           pagamento, comissões do dia e próximos 3 horários
@@ -17,8 +18,12 @@ import { query, get } from "../db.js";
 import { tenantId } from "../lib/tenancy.js";
 import {
   requireOwner, signOwnerToken, resolveOwnerSecret, verifyOwnerPin,
-  ownerAuthSource, createOwnerAuth, isValidPin, getOwnerAuth,
+  ownerAuthSource, createOwnerAuth, isValidPin, getOwnerAuth, podeCriarPrimeiroPin,
 } from "../lib/auth.js";
+import {
+  LIMITE_CONTA, LIMITE_IP, ipDoPedido, segundosBloqueado, registrarTentativa,
+  limparTentativas, mensagemBloqueio,
+} from "../lib/limite.js";
 import { todayBusiness, nowTimeBusiness } from "../../shared/business-time.ts";
 
 const ErrorSchema = z.object({ error: z.string() }).openapi("OwnerError");
@@ -32,7 +37,7 @@ export function registerOwnerRoutes(app: any): void {
     responses: {
       200: { description: "Status da auth do dono", content: { "application/json": { schema: z.object({
         configurado: z.boolean(),
-        fonte: z.enum(["env", "d1"]).nullable(),
+        fonte: z.enum(["d1"]).nullable(),
         /** true quando o login por PIN vale neste tenant; contas de e-mail/
          * Google/Access têm owner_auth com pin_hash vazio e entram pela
          * landing, não pela tela de PIN. */
@@ -42,9 +47,8 @@ export function registerOwnerRoutes(app: any): void {
   });
   app.openapi(status, async (c: any) => {
     const source = await ownerAuthSource(c, tenantId(c));
-    const envPin = typeof c.env?.FACIN_OWNER_PIN === "string" && (c.env.FACIN_OWNER_PIN as string).length > 0;
     const row = source === "d1" ? await getOwnerAuth(tenantId(c)) : null;
-    const pin = envPin || (row ? row.pin_hash.length > 0 : false);
+    const pin = row ? row.pin_hash.length > 0 : false;
     return c.json({ configurado: source !== null, fonte: source, pin }, 200);
   });
 
@@ -55,6 +59,7 @@ export function registerOwnerRoutes(app: any): void {
     responses: {
       201: { description: "PIN criado, dono já entra logado", content: { "application/json": { schema: z.object({ token: z.string() }) } } },
       400: { description: "PIN inválido", content: { "application/json": { schema: ErrorSchema } } },
+      404: { description: "Tenant não existe", content: { "application/json": { schema: ErrorSchema } } },
       409: { description: "PIN já existe", content: { "application/json": { schema: ErrorSchema } } },
     },
   });
@@ -63,6 +68,9 @@ export function registerOwnerRoutes(app: any): void {
     const source = await ownerAuthSource(c, tenant);
     if (source !== null) {
       return c.json({ error: "O acesso do dono já está configurado — faça login com o PIN." }, 409);
+    }
+    if (!(await podeCriarPrimeiroPin(tenant))) {
+      return c.json({ error: "Barbearia não encontrada. Para criar a sua, use /comecar." }, 404);
     }
     const body = c.req.valid("json");
     if (!isValidPin(body.pin)) {
@@ -85,6 +93,7 @@ export function registerOwnerRoutes(app: any): void {
     responses: {
       200: { description: "Token do dono", content: { "application/json": { schema: z.object({ token: z.string() }) } } },
       401: { description: "PIN incorreto", content: { "application/json": { schema: ErrorSchema } } },
+      429: { description: "Muitas tentativas", content: { "application/json": { schema: ErrorSchema } } },
       503: { description: "Login não configurado", content: { "application/json": { schema: ErrorSchema } } },
     },
   });
@@ -95,9 +104,15 @@ export function registerOwnerRoutes(app: any): void {
       return c.json({ error: "Login do dono não configurado neste ambiente — crie o PIN de acesso primeiro." }, 503);
     }
     const body = c.req.valid("json");
+    const chaves = [`pin:${tenant}`, `ip:${ipDoPedido(c)}`];
+    const espera = await segundosBloqueado(chaves);
+    if (espera > 0) return c.json({ error: mensagemBloqueio(espera) }, 429);
     if (!(await verifyOwnerPin(c, tenant, body.pin))) {
+      await registrarTentativa(chaves[0], LIMITE_CONTA);
+      await registrarTentativa(chaves[1], LIMITE_IP);
       return c.json({ error: "PIN incorreto." }, 401);
     }
+    await limparTentativas(chaves[0]);
     const secret = await resolveOwnerSecret(c, tenant);
     if (!secret) return c.json({ error: "Login do dono não configurado neste ambiente." }, 503);
     return c.json({ token: await signOwnerToken(secret, tenant) }, 200);
