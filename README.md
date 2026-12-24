@@ -108,8 +108,7 @@ src/server/
   routes/public.ts      # /api/public/*: serviços, horários, agendar, meus horários
   routes/plano.ts       # /api/plano, /api/plano/upgrade, /api/plano/atualizar, suporte
   routes/privacidade.ts # /privacidade
-  lib/cobranca.ts       # interface da cobrança + adaptador do thelinkpays
-  lib/thelinkpays-sdk.ts# lugar do SDK do thelinkpays (marcador até ele chegar)
+  core/                 # núcleo comum dos 20 apps (cripto, limite, Google, Pix, thelinkpays)
   lib/plano.ts          # uso do mês, carência e pausa
   lib/auth.ts           # guarda do dono (JWT por tenant)
 src/client/
