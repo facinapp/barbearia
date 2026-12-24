@@ -63,7 +63,7 @@ Toda a integração passa por `src/server/lib/cobranca.ts`. O resto do app só c
 ### Para ligar o thelinkpays
 
 1. Em Studio › Apps, cadastre o app com o endereço `/comecar` e o limite de `agendamentos_mes`.
-2. Troque `src/server/core/thelinkpays-sdk.ts` pelo arquivo do SDK entregue lá e sincronize o núcleo nos outros apps. Ele precisa exportar `SDK_INSTALADO = true` e `criarSdk({ secret, baseUrl })` com `canUse`, `upgradeUrl` e `refresh`. Se os nomes forem outros, ajuste só esse arquivo ou `decisaoDoSdk` em `cobranca.ts`.
+2. O SDK oficial do Studio já está em `src/server/core/thelinkpays-sdk.ts` (o mesmo arquivo nos 20 apps). Se o Studio entregar uma versão nova, troque o arquivo aqui e sincronize o núcleo nos outros apps.
 3. `wrangler secret put THELINKPAYS_SECRET` com a chave `tlp_sk_...`. A chave nunca vai para o navegador nem para o `wrangler.toml`.
 4. Aplique as migrações `src/server/migrations/005-thelinkpays.sql` e `006-seguranca.sql` no D1 de produção.
 

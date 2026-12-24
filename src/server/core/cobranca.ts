@@ -8,12 +8,12 @@
  *
  * O resto do app só conhece a interface `Cobranca`. Há duas implementações:
  *
- *  - `thelinkpays`: com THELINKPAYS_SECRET no Worker e o SDK instalado
- *    (core/thelinkpays-sdk.ts). O thelinkpays decide se a conta é paga e
+ *  - `thelinkpays`: com THELINKPAYS_SECRET no Worker, pelo SDK oficial do
+ *    Studio (core/thelinkpays-sdk.ts, copiado sem mudanças). O thelinkpays decide se a conta é paga e
  *    qual é o limite do grátis (`plan.limits.<métrica>`); o app só conta o
  *    próprio uso e manda junto. A métrica de cada app fica fora do núcleo,
  *    em lib/plano-config.ts (`METRICA_THELINKPAYS`).
- *  - `manual`: sem chave ou sem SDK (local, testes, staging). Vale o plano
+ *  - `manual`: sem chave, ou com chave inválida (local, testes, staging). Vale o plano
  *    gravado no D1 pelo suporte e o teto local do app.
  *
  * A conta no thelinkpays é `tenants.conta_id`: um id aleatório gerado na
@@ -26,7 +26,7 @@
  * falha da cobrança.
  */
 import { get } from "../db.js";
-import { SDK_INSTALADO, criarSdk } from "./thelinkpays-sdk.ts";
+import { createThelinkpays, type Thelinkpays } from "./thelinkpays-sdk.ts";
 
 /** Formato que o adaptador espera do SDK do thelinkpays. */
 export interface RespostaCanUse {
@@ -149,26 +149,44 @@ export function criarCobrancaThelinkpays(
 
 // ── Qual cobrança vale neste Worker ───────────────────────────────────
 
+/** Adapta o SDK oficial (`canUse` devolve `{ allowed, limit, plan }`) à interface daqui. */
+export function adaptarSdk(cliente: Pick<Thelinkpays, "canUse" | "upgradeUrl" | "refresh">): ThelinkpaysSdk {
+  return {
+    async canUse(conta, metrica, usado) {
+      const r = await cliente.canUse(conta, metrica, usado);
+      return {
+        allowed: r.allowed,
+        plan: { free: r.plan.plan === "free", limits: r.plan.limits ? { ...r.plan.limits } : {} },
+      };
+    },
+    upgradeUrl: (conta, voltarPara) => cliente.upgradeUrl(conta, voltarPara),
+    async refresh(conta) { cliente.refresh(conta); },
+  };
+}
+
 let ativa: Cobranca = cobrancaManual;
-let ativaSegredo = "";
-let avisouSemSdk = false;
+let ativaChave = "";
+let avisouInvalida = false;
 
 /** Monta (uma vez por isolate) a cobrança a partir das variáveis do Worker. */
 export function cobrancaDoAmbiente(env: Record<string, unknown> | undefined): Cobranca {
   const segredo = typeof env?.THELINKPAYS_SECRET === "string" ? env.THELINKPAYS_SECRET : "";
   if (!segredo) return cobrancaManual;
-  if (!SDK_INSTALADO) {
-    if (!avisouSemSdk) {
-      console.error("thelinkpays: THELINKPAYS_SECRET definido, mas o SDK não está instalado (core/thelinkpays-sdk.ts). Usando o plano manual.");
-      avisouSemSdk = true;
+  const baseUrl = typeof env?.THELINKPAYS_URL === "string" && env.THELINKPAYS_URL ? env.THELINKPAYS_URL : "https://thelinkpays.com";
+  const chave = `${baseUrl}|${segredo}`;
+  if (ativa.tipo === "thelinkpays" && ativaChave === chave) return ativa;
+  try {
+    ativa = criarCobrancaThelinkpays(adaptarSdk(createThelinkpays({ secret: segredo, baseUrl })));
+    ativaChave = chave;
+    return ativa;
+  } catch (err) {
+    if (!avisouInvalida) {
+      // Sem a chave no log: só o código do erro do SDK.
+      console.error("thelinkpays: configuração inválida, usando o plano manual", (err as { code?: string }).code ?? "");
+      avisouInvalida = true;
     }
     return cobrancaManual;
   }
-  if (ativa.tipo === "thelinkpays" && ativaSegredo === segredo) return ativa;
-  const baseUrl = typeof env?.THELINKPAYS_URL === "string" && env.THELINKPAYS_URL ? env.THELINKPAYS_URL : "https://thelinkpays.com";
-  ativa = criarCobrancaThelinkpays(criarSdk({ secret: segredo, baseUrl }));
-  ativaSegredo = segredo;
-  return ativa;
 }
 
 let atual: Cobranca = cobrancaManual;

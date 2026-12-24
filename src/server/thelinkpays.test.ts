@@ -6,10 +6,9 @@ import { before, test } from "node:test";
 import { superficieDoEndereco, slugReservado } from "../shared/rotas.ts";
 import { comoDono } from "./test-helpers.ts";
 
-// thelinkpays + multi-tenant por endereço. O SDK de verdade ainda não está
-// no repositório: aqui o arquivo core/thelinkpays-sdk.ts é trocado, no
-// bundle, por um SDK falso controlado pelo teste (o mesmo que acontece
-// quando o SDK entregue em Studio › Apps for colado no lugar).
+// thelinkpays + multi-tenant por endereço. O SDK oficial está em
+// core/thelinkpays-sdk.ts; aqui ele é trocado, no bundle, por um SDK falso
+// com a mesma interface (createThelinkpays), controlado pelo teste.
 const require = createRequire(import.meta.url);
 const { build } = createRequire(require.resolve("vite"))("esbuild");
 
@@ -25,22 +24,24 @@ interface FakeTlp {
 const fake = (): FakeTlp => (globalThis as any).__fakeTlp;
 
 const SDK_FALSO = `
-export const SDK_INSTALADO = true;
-export function criarSdk(opcoes) {
+export function createThelinkpays(opcoes) {
+  if (!opcoes.secret.startsWith("tlp_sk_")) throw Object.assign(new Error("chave"), { code: "APP_KEY_INVALID" });
   const f = () => globalThis.__fakeTlp;
   return {
     async canUse(account, metric, used) {
       f().chamadas.push({ account, metric, used });
       if (f().falhar) throw new Error("thelinkpays fora do ar");
-      const limite = f().limits[metric];
-      const allowed = f().allowed ?? (limite == null || used < limite);
-      return { allowed, plan: { free: f().free, limits: f().limits } };
+      const pago = f().free === false;
+      const limit = pago ? null : (f().limits[metric] ?? null);
+      const allowed = f().allowed ?? (limit === null || used < limit);
+      return { allowed, limit, plan: { account, plan: pago ? "paid" : "free", state: null, validUntil: null, limits: pago ? null : f().limits } };
     },
     async upgradeUrl(account, returnUrl) {
       f().upgrades.push({ account, returnUrl });
       return "https://thelinkpays.com/u/teste-" + account;
     },
-    async refresh(account) { f().refreshes.push(account); },
+    refresh(account) { f().refreshes.push(account); },
+    async plan(account) { return { account, plan: "free", state: null, validUntil: null, limits: f().limits }; },
   };
 }`;
 

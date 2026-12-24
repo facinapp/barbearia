@@ -8,8 +8,8 @@ Esta pasta é **igual nos 20 apps** (`facinapp/*`). A cópia de referência é a
 | `limite.ts` | Limite de tentativas de login e de cadastro (tabela `tentativas_login` no D1) |
 | `google.ts` | Verificação do ID token do Google (tokeninfo, `aud`, `iss`, `exp`, `email_verified`) |
 | `pix.ts` | BR Code do Pix e validação da chave Pix da loja |
-| `cobranca.ts` | Adaptador do thelinkpays (`canUse`, `upgradeUrl`, `refresh`), com cache de 60 s |
-| `thelinkpays-sdk.ts` | Lugar do SDK do thelinkpays (marcador até o arquivo de Studio › Apps chegar) |
+| `cobranca.ts` | Adaptador do thelinkpays sobre o SDK (`canUse`, `upgradeUrl`, `refresh`), com cache de 60 s e plano manual sem chave |
+| `thelinkpays-sdk.ts` | SDK oficial do thelinkpays, copiado do Studio › Apps sem mudanças |
 | `core.test.ts` | Testes do núcleo e conferência do `MANIFEST.json` |
 
 O que muda de um app para outro **não** entra aqui: a métrica do plano (`lib/plano-config.ts`), as rotas, o schema e as telas.
