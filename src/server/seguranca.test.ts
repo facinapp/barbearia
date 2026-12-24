@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import { DatabaseSync } from "node:sqlite";
 import { before, test } from "node:test";
 import { comoDono } from "./test-helpers.ts";
-import type { ThelinkpaysSdk } from "./lib/cobranca.ts";
+import type { ThelinkpaysSdk } from "./core/cobranca.ts";
 import { slugReservado } from "../shared/rotas.ts";
 
 // Proteções antes da venda no thelinkpays: isolamento entre barbearias,
@@ -24,7 +24,7 @@ before(async () => {
   };
   bundle = await empacotar("./index.ts");
   // cobranca.ts importa ../db.js, que só resolve dentro do bundle.
-  cobrancaBundle = await empacotar("./lib/cobranca.ts");
+  cobrancaBundle = await empacotar("./core/cobranca.ts");
 });
 
 async function setup(t: { after: (fn: () => void) => void }, extraEnv: Record<string, string> = {}) {

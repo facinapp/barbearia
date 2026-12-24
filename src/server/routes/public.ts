@@ -26,7 +26,7 @@ import { query, get, run } from "../db.js";
 import { findConflicts, toMinutes, type Busy } from "../scheduling.js";
 import { tenantId, DEFAULT_TENANT } from "../lib/tenancy.js";
 import { nextAppointmentIdentifier } from "../lib/identifiers.js";
-import { buildPixPayload } from "../lib/pix.js";
+import { buildPixPayload } from "../core/pix.js";
 import { buildWhatsAppLink, confirmMessage } from "../lib/whatsapp.js";
 import { digitsOnly, isValidPhoneBR, formatPhoneBR } from "../../shared/format.ts";
 import { todayBusiness, partsInBusinessTz } from "../../shared/business-time.ts";

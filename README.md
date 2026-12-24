@@ -63,9 +63,13 @@ Toda a integração passa por `src/server/lib/cobranca.ts`. O resto do app só c
 ### Para ligar o thelinkpays
 
 1. Em Studio › Apps, cadastre o app com o endereço `/comecar` e o limite de `agendamentos_mes`.
-2. Troque `src/server/lib/thelinkpays-sdk.ts` pelo arquivo do SDK entregue lá. Ele precisa exportar `SDK_INSTALADO = true` e `criarSdk({ secret, baseUrl })` com `canUse`, `upgradeUrl` e `refresh`. Se os nomes forem outros, ajuste só esse arquivo ou `decisaoDoSdk` em `cobranca.ts`.
+2. Troque `src/server/core/thelinkpays-sdk.ts` pelo arquivo do SDK entregue lá e sincronize o núcleo nos outros apps. Ele precisa exportar `SDK_INSTALADO = true` e `criarSdk({ secret, baseUrl })` com `canUse`, `upgradeUrl` e `refresh`. Se os nomes forem outros, ajuste só esse arquivo ou `decisaoDoSdk` em `cobranca.ts`.
 3. `wrangler secret put THELINKPAYS_SECRET` com a chave `tlp_sk_...`. A chave nunca vai para o navegador nem para o `wrangler.toml`.
 4. Aplique as migrações `src/server/migrations/005-thelinkpays.sql` e `006-seguranca.sql` no D1 de produção.
+
+## Núcleo comum dos 20 apps
+
+`src/server/core/` é igual em todos os apps facin, e a cópia de referência é esta. Ali ficam o hash de PIN e senha, o token do dono, o limite de tentativas, a verificação do Google, o Pix e o adaptador do thelinkpays. Para mudar, edite aqui e rode `node scripts/sincronizar-core.mjs ../<app> ...`. O teste `core/core.test.ts` falha num app cuja cópia foi editada à mão. Detalhes em `src/server/core/README.md`.
 
 ## Como rodar local
 

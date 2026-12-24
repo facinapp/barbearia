@@ -4,10 +4,10 @@ import { createRequire } from "node:module";
 import { DatabaseSync } from "node:sqlite";
 import { before, test } from "node:test";
 import { formatPhoneBR, isValidPhoneBR, formatBRL } from "../shared/format.ts";
-import { buildPixPayload, validatePixPayload } from "./lib/pix.ts";
+import { buildPixPayload, validatePixPayload } from "./core/pix.ts";
 import { buildWhatsAppLink, reminderMessage } from "./lib/whatsapp.ts";
 import { resolveTenantId, DEFAULT_TENANT } from "./lib/tenancy.ts";
-import { signOwnerToken, verifyOwnerToken } from "./lib/owner-crypto.ts";
+import { signOwnerToken, verifyOwnerToken } from "./core/cripto.ts";
 import { comoDono } from "./test-helpers.ts";
 
 // Bundle das rotas reais (mesmo padrão de appointments.test.ts).

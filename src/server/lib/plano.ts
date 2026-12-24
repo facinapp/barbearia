@@ -12,15 +12,15 @@
  *    andamento, conclusão e leitura de dados nunca travam.
  *  - No pago, agendamentos são ilimitados.
  *  - Quem diz se a conta é paga e qual é o teto do grátis é a cobrança
- *    (lib/cobranca.ts): o thelinkpays quando ligado, senão o plano manual
+ *    (core/cobranca.ts): o thelinkpays quando ligado, senão o plano manual
  *    do D1 com o teto de plano-config.ts.
  *
  * `avaliarPlano` é puro (sem banco) e decide tudo; o resto só lê e grava.
  */
 import { get, run } from "../db.js";
-import { METRICA_PLANO, RECURSOS_PAGOS, TETO_GRATIS_MES, type Recurso } from "./plano-config.ts";
+import { METRICA_PLANO, METRICA_THELINKPAYS, RECURSOS_PAGOS, TETO_GRATIS_MES, type Recurso } from "./plano-config.ts";
 import { avaliarPlano, mesDoNegocio, planoPadrao, type AvaliacaoPlano, type PlanoRow, type PlanoTipo } from "./plano-regras.ts";
-import { METRICA_THELINKPAYS, cobrancaAtual, contaDoTenant } from "./cobranca.ts";
+import { cobrancaAtual, contaDoTenant } from "../core/cobranca.ts";
 
 export { avaliarPlano, mesDoNegocio, inicioDoProximoMes, planoPadrao } from "./plano-regras.ts";
 export type { AvaliacaoPlano, EstadoPlano, PlanoRow, PlanoTipo } from "./plano-regras.ts";

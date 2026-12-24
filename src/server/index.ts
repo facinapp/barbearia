@@ -20,7 +20,7 @@ import { cancelarFilaPendente, gerarFilaParaAgendamento, carregarAgendamentoFila
 import { getSettings } from "./lib/settings.js";
 import { estadoDoPlano, registrarConclusao, MENSAGENS_PLANO } from "./lib/plano.js";
 import { registerPlanoRoutes } from "./routes/plano.js";
-import { cobrancaDoAmbiente, usarCobranca } from "./lib/cobranca.js";
+import { cobrancaDoAmbiente, usarCobranca } from "./core/cobranca.js";
 
 type Env = { Bindings: { DB: D1Database } };
 

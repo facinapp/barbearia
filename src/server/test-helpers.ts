@@ -11,7 +11,7 @@
  * /api/suporte e páginas) seguem sem token, para não mexer no que testam.
  */
 import type { DatabaseSync } from "node:sqlite";
-import { signOwnerToken } from "./lib/owner-crypto.ts";
+import { signOwnerToken } from "./core/cripto.ts";
 
 const ABERTAS = [/^\/api\/owner\/(setup|login|status)\b/, /^\/api\/public\//, /^\/api\/auth\//, /^\/api\/suporte\//];
 

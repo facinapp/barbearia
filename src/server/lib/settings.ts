@@ -226,14 +226,4 @@ export function pixDaLoja(
   return null;
 }
 
-/** Valida uma chave Pix: CPF/CNPJ, telefone +55, e-mail ou chave aleatória. */
-export function chavePixValida(chave: string): boolean {
-  const v = (chave ?? "").trim();
-  if (!v) return true; // vazio = sem Pix
-  if (v.length > 77) return false;
-  if (/^\d{11}$/.test(v) || /^\d{14}$/.test(v)) return true;
-  if (/^\+55\d{10,11}$/.test(v)) return true;
-  if (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v)) return true;
-  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v)) return true;
-  return false;
-}
+export { chavePixValida } from "../core/pix.js";

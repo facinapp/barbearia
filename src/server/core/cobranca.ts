@@ -1,25 +1,32 @@
 /**
  * Cobrança do plano: a única porta entre o app e o thelinkpays.
  *
+ * NÚCLEO COMUM (src/server/core/): este arquivo é igual nos 20 apps facin.
+ * Não edite aqui num app: edite na barbearia e rode
+ * `node scripts/sincronizar-core.mjs`. O teste core/core.test.ts falha se
+ * a cópia divergir.
+ *
  * O resto do app só conhece a interface `Cobranca`. Há duas implementações:
  *
  *  - `thelinkpays`: com THELINKPAYS_SECRET no Worker e o SDK instalado
- *    (lib/thelinkpays-sdk.ts). O thelinkpays decide se a conta é paga e
- *    qual é o limite do grátis (`plan.limits.agendamentos_mes`); o app só
- *    conta o próprio uso e manda junto. A conta no thelinkpays é a do
- *    tenant (`conta_id` em `tenants`, que não muda quando o slug muda).
+ *    (core/thelinkpays-sdk.ts). O thelinkpays decide se a conta é paga e
+ *    qual é o limite do grátis (`plan.limits.<métrica>`); o app só conta o
+ *    próprio uso e manda junto. A métrica de cada app fica fora do núcleo,
+ *    em lib/plano-config.ts (`METRICA_THELINKPAYS`).
  *  - `manual`: sem chave ou sem SDK (local, testes, staging). Vale o plano
- *    gravado no D1 pelo suporte e o teto local de plano-config.ts.
+ *    gravado no D1 pelo suporte e o teto local do app.
  *
- * Se o thelinkpays não responder, reaproveita a última resposta da conta.
- * Sem nenhuma resposta anterior, deixa usar e registra o erro: o dono
- * nunca fica travado por falha da cobrança.
+ * A conta no thelinkpays é `tenants.conta_id`: um id aleatório gerado na
+ * criação, que não muda quando o slug muda e nunca se repete.
+ *
+ * Uma resposta vale 60 s para o mesmo uso, então visitas à página pública
+ * não viram uma chamada ao thelinkpays cada uma. Se o thelinkpays não
+ * responder, reaproveita a última resposta da conta. Sem nenhuma resposta
+ * anterior, deixa usar e registra o erro: o dono nunca fica travado por
+ * falha da cobrança.
  */
 import { get } from "../db.js";
 import { SDK_INSTALADO, criarSdk } from "./thelinkpays-sdk.ts";
-
-/** Nome da métrica do plano grátis no thelinkpays (Studio › Apps). */
-export const METRICA_THELINKPAYS = "agendamentos_mes";
 
 /** Formato que o adaptador espera do SDK do thelinkpays. */
 export interface RespostaCanUse {
@@ -152,7 +159,7 @@ export function cobrancaDoAmbiente(env: Record<string, unknown> | undefined): Co
   if (!segredo) return cobrancaManual;
   if (!SDK_INSTALADO) {
     if (!avisouSemSdk) {
-      console.error("thelinkpays: THELINKPAYS_SECRET definido, mas o SDK não está instalado (lib/thelinkpays-sdk.ts). Usando o plano manual.");
+      console.error("thelinkpays: THELINKPAYS_SECRET definido, mas o SDK não está instalado (core/thelinkpays-sdk.ts). Usando o plano manual.");
       avisouSemSdk = true;
     }
     return cobrancaManual;

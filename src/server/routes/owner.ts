@@ -23,7 +23,7 @@ import {
 import {
   LIMITE_CONTA, LIMITE_IP, ipDoPedido, segundosBloqueado, registrarTentativa,
   limparTentativas, mensagemBloqueio,
-} from "../lib/limite.js";
+} from "../core/limite.js";
 import { todayBusiness, nowTimeBusiness } from "../../shared/business-time.ts";
 
 const ErrorSchema = z.object({ error: z.string() }).openapi("OwnerError");

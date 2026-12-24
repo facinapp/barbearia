@@ -13,10 +13,10 @@
  * Assinatura HMAC-SHA256 via WebCrypto — funciona no Workers e no Node.
  */
 import { get, run } from "../db.js";
-// Criptografia pura vive em owner-crypto.ts (sem import de banco) —
-// re-exportada aqui para as rotas continuarem importando de auth.js.
-export { isValidPin, hashPin, verifyPin, hashLegado, generateJwtSecret, signOwnerToken, verifyOwnerToken } from "./owner-crypto.js";
-import { hashPin, verifyPin, hashLegado, generateJwtSecret, verifyOwnerToken } from "./owner-crypto.js";
+// Criptografia pura vive no núcleo comum (core/cripto.ts, sem import de
+// banco) e é re-exportada aqui para as rotas continuarem importando de auth.js.
+export { isValidPin, hashPin, verifyPin, hashLegado, generateJwtSecret, signOwnerToken, verifyOwnerToken } from "../core/cripto.js";
+import { hashPin, verifyPin, hashLegado, generateJwtSecret, verifyOwnerToken } from "../core/cripto.js";
 import { DEFAULT_TENANT } from "./tenancy.js";
 
 export interface OwnerAuthRow {

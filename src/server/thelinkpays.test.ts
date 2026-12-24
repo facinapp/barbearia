@@ -7,7 +7,7 @@ import { superficieDoEndereco, slugReservado } from "../shared/rotas.ts";
 import { comoDono } from "./test-helpers.ts";
 
 // thelinkpays + multi-tenant por endereço. O SDK de verdade ainda não está
-// no repositório: aqui o arquivo lib/thelinkpays-sdk.ts é trocado, no
+// no repositório: aqui o arquivo core/thelinkpays-sdk.ts é trocado, no
 // bundle, por um SDK falso controlado pelo teste (o mesmo que acontece
 // quando o SDK entregue em Studio › Apps for colado no lugar).
 const require = createRequire(import.meta.url);

@@ -1,12 +1,15 @@
 /**
  * Plano da barbearia: carência, acessos e recursos pagos.
  *
- * Com o thelinkpays ligado (lib/cobranca.ts), o preço e o limite do grátis
+ * Com o thelinkpays ligado (core/cobranca.ts), o preço e o limite do grátis
  * são definidos lá, em Studio › Apps (`plan.limits.agendamentos_mes`), e
  * nenhum número daqui vale para isso. O `TETO_GRATIS_MES` abaixo só vale no
  * plano manual (local, testes, staging sem chave), em que a ativação do
  * pago é feita pelo suporte e registrada no D1.
  */
+
+/** Nome da métrica do plano grátis no thelinkpays (Studio › Apps). */
+export const METRICA_THELINKPAYS = "agendamentos_mes";
 
 /** Métrica de sucesso do segmento: agendamentos concluídos no mês. */
 export const METRICA_PLANO = "agendamentos_concluidos" as const;

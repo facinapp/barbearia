@@ -32,8 +32,9 @@ import {
 import {
   LIMITE_CONTA, LIMITE_IP, LIMITE_CADASTRO, ipDoPedido, segundosBloqueado,
   registrarTentativa, limparTentativas, mensagemBloqueio,
-} from "../lib/limite.js";
+} from "../core/limite.js";
 import { estadoDoPlano } from "../lib/plano.js";
+import { verificarIdTokenGoogle as verificarGoogle } from "../core/google.js";
 import { seedTenant } from "../seed.js";
 import { saveSettings, defaultSettings } from "../lib/settings.js";
 import { digitsOnly } from "../../shared/format.ts";
@@ -112,26 +113,9 @@ async function tokenParaTenant(c: any, tenant: string): Promise<string | null> {
   return signOwnerToken(row.jwt_secret, tenant);
 }
 
-/** Confere um ID token do Google no tokeninfo. Devolve {email, nome, sub} ou null. */
-async function verificarIdTokenGoogle(c: any, idToken: string): Promise<{ email: string; nome: string; sub: string } | null> {
-  const clientId = c.env?.GOOGLE_CLIENT_ID;
-  if (typeof clientId !== "string" || !clientId) return null;
-  try {
-    const res = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`);
-    if (!res.ok) return null;
-    const data = (await res.json()) as Record<string, unknown>;
-    if (data.aud !== clientId) return null;
-    if (data.email_verified !== "true" && data.email_verified !== true) return null;
-    if (typeof data.exp === "string" && Number(data.exp) * 1000 < Date.now()) return null;
-    if (typeof data.email !== "string" || !EMAIL_RE.test(data.email)) return null;
-    return {
-      email: (data.email as string).toLowerCase(),
-      nome: typeof data.name === "string" ? data.name : "",
-      sub: typeof data.sub === "string" ? data.sub : "",
-    };
-  } catch {
-    return null;
-  }
+/** Confere um ID token do Google (núcleo comum, core/google.ts). */
+function verificarIdTokenGoogle(c: any, idToken: string) {
+  return verificarGoogle(c.env?.GOOGLE_CLIENT_ID, idToken);
 }
 
 export function registerAuthRoutes(app: any): void {

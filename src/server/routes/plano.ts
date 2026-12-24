@@ -19,7 +19,7 @@ import { tenantId, DEFAULT_TENANT } from "../lib/tenancy.js";
 import { getSettings } from "../lib/settings.js";
 import { ativarPlano, estadoDoPlano } from "../lib/plano.js";
 import { CARENCIA_HORAS } from "../lib/plano-config.js";
-import { cobrancaAtual, contaDoTenant } from "../lib/cobranca.js";
+import { cobrancaAtual, contaDoTenant } from "../core/cobranca.js";
 import type { AvaliacaoPlano } from "../lib/plano.js";
 import { waMeLink } from "../../shared/mensagens.ts";
 

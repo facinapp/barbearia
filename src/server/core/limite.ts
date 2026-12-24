@@ -7,6 +7,10 @@
  *
  * Não é à prova de corrida (dois pedidos ao mesmo tempo podem contar como
  * um), mas transforma "10 mil PINs em minutos" em "5 por quarto de hora".
+ *
+ * NÚCLEO COMUM (src/server/core/): igual nos 20 apps facin. Não edite aqui
+ * num app: edite na barbearia e rode `node scripts/sincronizar-core.mjs`.
+ * O teste core/core.test.ts falha se a cópia divergir.
  */
 import { get, run } from "../db.js";
 

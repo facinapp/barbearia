@@ -7,6 +7,10 @@
  * carregador de testes.
  *
  * Assinatura HMAC-SHA256 via WebCrypto — funciona no Workers e no Node.
+ *
+ * NÚCLEO COMUM (src/server/core/): igual nos 20 apps facin. Não edite aqui
+ * num app: edite na barbearia e rode `node scripts/sincronizar-core.mjs`.
+ * O teste core/core.test.ts falha se a cópia divergir.
  */
 function base64url(bytes: Uint8Array): string {
   let binary = "";
