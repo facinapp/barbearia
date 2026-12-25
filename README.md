@@ -35,7 +35,7 @@ Todas as tabelas têm `tenant_id`, e toda query filtra por ele. O cadastro (`POS
 
 O tenant de cada pedido vem do token do dono (painel) ou do endereço `/<slug>` (páginas públicas). Um token de uma barbearia nunca abre outra: o servidor confere o tenant do token.
 
-O tenant `default` é o do piloto, com login por PIN. Ele continua existindo, mas não tem página `/<slug>`. O primeiro PIN dele só pode ser criado numa instalação nova, quando ainda não há nenhum dono no banco. Um slug que não existe nunca recebe PIN.
+O tenant `default` é o do piloto, com login por PIN. Ele continua existindo, mas não tem página `/<slug>` e não troca de endereço. O PIN dele só é criado pelo suporte: `POST /api/owner/setup` com o header `x-facin-suporte: <FACIN_SUPORTE_TOKEN>`; sem o segredo a rota responde 404, e ela nunca regrava um PIN que já existe. Um slug que não existe nunca recebe PIN.
 
 Os ids que chegam no corpo de um pedido (cliente, profissional) são conferidos contra o tenant, e todo JOIN filtra `tenant_id`. Nome, WhatsApp e Pix das variáveis do Worker só valem para o piloto. Cada barbearia cadastrada usa os dados dela.
 
@@ -44,8 +44,12 @@ Os ids que chegam no corpo de um pedido (cliente, profissional) são conferidos 
 O login é do próprio app: e-mail e senha (sempre), ou Google quando `GOOGLE_CLIENT_ID` estiver definido. O resultado é um JWT por tenant. Sem token válido, toda rota do dono responde 401: não existe modo piloto aberto nem PIN global por variável de ambiente.
 
 - **Senhas e PINs** ficam em PBKDF2-SHA256 (100 mil iterações). Um hash antigo (`sal$sha256`) é trocado no próximo login certo.
-- **Limite de tentativas** (tabela `tentativas_login` no D1): 5 erros por e-mail ou por PIN, ou 20 por IP, em 15 minutos, bloqueiam o login por um tempo. O cadastro aceita 5 contas por IP por hora.
-- **Troca de endereço**: uma vez só, e antes do plano pago. Depois disso, quem troca é o suporte. O Cloudflare Access não é usado para os donos, porque cada um teria que ser liberado à mão no Zero Trust. Se a equipe facin quiser o Access, ele pode proteger outra coisa, mas não o `/painel`.
+- **PIN novo** tem 6 a 8 dígitos. PINs antigos de 4 dígitos continuam entrando. O dono cria ou troca o PIN em Configurações (`POST /api/owner/pin`), confirmando com o PIN atual ou a senha da conta; a troca gera um segredo novo e derruba os tokens antigos.
+- **Google** entra só pela conta ligada àquele Google (`google_sub`) e com o mesmo e-mail do token. Id plantado em outra conta não basta (409).
+- **Limite de tentativas** (tabela `tentativas_login` no D1): 5 erros por e-mail ou por PIN, ou 20 por IP, em 15 minutos, bloqueiam o login por um tempo, com teto por dia. O cadastro aceita 5 contas por IP por hora. Agendar pela página pública: 30 por hora por IP e barbearia, contados depois da validação. Buscar, cancelar ou remarcar: 20 em 15 minutos por IP e barbearia.
+- **Código do agendamento** (`APT-123-K7Q2MX`): sufixo aleatório de 30 bits. As rotas abertas só aceitam esse formato; um código antigo (`APT-123`) recebe o aviso para falar com a barbearia, e o dono continua mexendo nele no painel.
+- **Mesmo horário**: o agendamento e a remarcação públicos só gravam se o horário continua livre, na mesma instrução. Dois pedidos simultâneos não levam o mesmo horário.
+- **Troca de endereço**: uma vez só, e antes do plano pago. O endereço antigo fica reservado para sempre (`slugs_antigos`): ninguém o pega, e as rotas abertas nele respondem 404. Depois disso, quem troca é o suporte. O Cloudflare Access não é usado para os donos, porque cada um teria que ser liberado à mão no Zero Trust. Se a equipe facin quiser o Access, ele pode proteger outra coisa, mas não o `/painel`.
 
 ## Plano grátis e assinatura (thelinkpays)
 
