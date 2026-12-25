@@ -66,7 +66,7 @@ test("telefone: máscara (00) 00000-0000 e validação", () => {
 
 test("pix: payload BR Code válido, com valor do serviço e sem inventar preço", () => {
   const payload = buildPixPayload({ chave: "loja@exemplo.com", nome: "Barbearia Teste", valor: 50 });
-  assert.ok(payload.startsWith("000202"));
+  assert.ok(payload.startsWith("000201"));
   assert.ok(payload.includes("loja@exemplo.com"));
   assert.ok(payload.includes("50.00"));
   assert.ok(validatePixPayload(payload));

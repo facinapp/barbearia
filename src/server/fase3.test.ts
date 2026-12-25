@@ -147,7 +147,7 @@ test("sinal: fixo sem chave Pix não quebra o agendamento (isento); com chave, g
   assert.equal(comPix.body.sinal_valor, 25); // 50% de R$ 50
   assert.equal(comPix.body.sinal_status, "aguardando");
   assert.equal(comPix.body.sinal_indisponivel, false);
-  assert.ok(typeof comPix.body.pix_copia_cola === "string" && comPix.body.pix_copia_cola.startsWith("000202"));
+  assert.ok(typeof comPix.body.pix_copia_cola === "string" && comPix.body.pix_copia_cola.startsWith("000201"));
   assert.equal((await callPix("POST", "/api/appointments/1/sinal-confirmado", {})).status, 200);
   const detalhe = await callPix("GET", "/api/appointments/1");
   assert.equal(detalhe.body.appointment.sinal_status, "confirmado");
