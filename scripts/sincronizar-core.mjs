@@ -35,7 +35,16 @@ function gravarManifesto() {
 const args = process.argv.slice(2);
 const verificar = args[0] === "--verificar";
 const destinos = verificar ? args.slice(1) : args;
-const manifesto = verificar ? JSON.parse(readFileSync(join(ORIGEM, "MANIFEST.json"), "utf8")) : gravarManifesto();
+// Só regrava o MANIFEST.json daqui quando é chamado sem destinos. Ao copiar,
+// lê o que está gravado e recusa se o núcleo daqui mudou depois (rode sem
+// argumentos primeiro). Assim várias cópias em paralelo nunca leem um
+// MANIFEST.json pela metade.
+const gravado = () => JSON.parse(readFileSync(join(ORIGEM, "MANIFEST.json"), "utf8"));
+const manifesto = verificar ? gravado() : destinos.length === 0 ? gravarManifesto() : gravado();
+if (!verificar && destinos.length > 0 && JSON.stringify(hashes(ORIGEM)) !== JSON.stringify(manifesto.arquivos)) {
+  console.error("O núcleo daqui mudou depois do MANIFEST.json. Rode `node scripts/sincronizar-core.mjs` sem argumentos antes de copiar.");
+  process.exit(1);
+}
 
 let diferentes = 0;
 for (const destino of destinos) {
