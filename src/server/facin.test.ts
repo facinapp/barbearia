@@ -181,6 +181,7 @@ test("tenant: linha de outro tenant não vaza na lista, no calendário nem na di
 test("tenant: agendamento com header de outro tenant não aparece no default", async (t) => {
   const { db, call } = await setup(t);
   // O tenant salao-2 precisa dos próprios cadastros — isolamento também é isso.
+  db.prepare("INSERT INTO tenants (tenant_id, nome, whatsapp, conta_id) VALUES ('salao-2', 'Salão 2', '', 'salao-2')").run();
   db.prepare("INSERT INTO services (tenant_id, name, description, duration, price, color, category, active) VALUES ('salao-2', 'Corte', '', 60, 50, '#15803d', 'Geral', 1)").run();
   db.prepare("INSERT INTO staff (tenant_id, name, email, title, color, active) VALUES ('salao-2', 'Beto', '', 'Barbeiro', '#15803d', 1)").run();
   const svcId = db.prepare("SELECT id FROM services WHERE tenant_id = 'salao-2'").get()?.id;

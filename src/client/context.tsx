@@ -108,6 +108,7 @@ export interface AppContextValue {
   retornoDias: number;
   fetchRetorno: () => Promise<void>;
   confirmarSinal: (appointmentId: number) => Promise<void>;
+  aplicarCortesiaClube: (appointmentId: number) => Promise<void>;
   venderProduto: (appointmentId: number, data: { produto_id: number; quantidade: number; forma_pagamento: string }) => Promise<void>;
   registrarClubePagamento: (clientId: number, data: { forma_pagamento: string; valor?: number }) => Promise<void>;
 

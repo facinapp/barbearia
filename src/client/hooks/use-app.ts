@@ -433,6 +433,15 @@ export function useAppState(isAgent: boolean, navigate: (to: string) => void): A
     }
   }, [selectedAppointment]);
 
+  // Cortesia do clube: só o dono aplica, depois de conferir quem é o assinante.
+  const aplicarCortesiaClube = useCallback(async (appointmentId: number) => {
+    await api("POST", `/api/appointments/${appointmentId}/cortesia-clube`, {});
+    if (selectedAppointment && selectedAppointment.id === appointmentId) {
+      const res = await api<{ appointment: Appointment }>("GET", `/api/appointments/${appointmentId}`);
+      setSelectedAppointment(res.appointment);
+    }
+  }, [selectedAppointment]);
+
   const venderProduto = useCallback(async (appointmentId: number, data: { produto_id: number; quantidade: number; forma_pagamento: string }) => {
     await api("POST", `/api/appointments/${appointmentId}/vendas`, data);
     if (selectedAppointment && selectedAppointment.id === appointmentId) {
@@ -472,7 +481,7 @@ export function useAppState(isAgent: boolean, navigate: (to: string) => void): A
     settings, saveSettings, folgas, addFolga, deleteFolga,
     lembretes, fetchLembretes, markLembreteEnviado, gerarLembretes,
     retorno, retornoDias, fetchRetorno,
-    confirmarSinal, venderProduto, registrarClubePagamento,
+    confirmarSinal, aplicarCortesiaClube, venderProduto, registrarClubePagamento,
     plano, fetchPlano,
     loading, error, setError,
   };

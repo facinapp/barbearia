@@ -156,27 +156,36 @@ test("sinal: fixo sem chave Pix não quebra o agendamento (isento); com chave, g
 
 // ── 3. Clube de assinaturas ────────────────────────────────────────
 
-test("clube: assinante com cortesia não paga; depois dos cortes inclusos, cobra normal", async (t) => {
+test("clube: a agenda aberta não usa a cortesia; o dono aplica no painel até os cortes inclusos", async (t) => {
   const { call } = await setup(t);
   await call("PUT", "/api/settings", { clube_ativo: true, clube_nome: "Clube do Corte", clube_preco: 99, clube_cortes_mes: 2 });
   await call("PUT", "/api/clients/1", { assinante_clube: 1 });
-  // Cliente 1 é o João Silva, telefone (11) 99999-0001 no seed.
+  // Cliente 1 é o João Silva, telefone (11) 99999-0001 no seed. Quem sabe o
+  // telefone dele agenda, mas paga normal: a cortesia não sai sozinha.
   const b1 = await call("POST", "/api/public/agendamentos", BOOK({ telefone: "(11) 99999-0001", nome: "João Silva" }));
   assert.equal(b1.status, 201, JSON.stringify(b1.body));
-  assert.equal(b1.body.total_price, 0);
-  assert.equal(b1.body.clube_cortesia, true);
+  assert.equal(b1.body.total_price, 50);
+  assert.equal(b1.body.clube_cortesia, false);
+  // O dono confere a pessoa e aplica a cortesia.
+  const c1 = await call("POST", "/api/appointments/1/cortesia-clube");
+  assert.equal(c1.status, 200, JSON.stringify(c1.body));
+  assert.equal((await call("GET", "/api/appointments/1")).body.appointment.total_price, 0);
   assert.equal((await call("PUT", "/api/appointments/1", { status: "completed", forma_pagamento: "pix" })).status, 200);
   const b2 = await call("POST", "/api/public/agendamentos", BOOK({ data: "2027-01-16", telefone: "(11) 99999-0001", nome: "João Silva" }));
-  assert.equal(b2.body.total_price, 0);
-  assert.equal((await call("PUT", "/api/appointments/2", { status: "completed", forma_pagamento: "pix" })).status, 200);
-  // Terceiro corte no mês: cortesia esgotada, cobra R$ 50.
+  assert.equal((await call("POST", "/api/appointments/2/cortesia-clube")).status, 200);
+  assert.equal(b2.status, 201);
+  // Terceiro corte no mês: cortesia esgotada, a rota recusa e cobra R$ 50.
   const b3 = await call("POST", "/api/public/agendamentos", BOOK({ data: "2027-01-18", telefone: "(11) 99999-0001", nome: "João Silva" }));
   assert.equal(b3.status, 201, JSON.stringify(b3.body));
-  assert.equal(b3.body.total_price, 50);
-  assert.equal(b3.body.clube_cortesia, false);
+  assert.equal((await call("POST", "/api/appointments/3/cortesia-clube")).status, 400);
+  assert.equal((await call("GET", "/api/appointments/3")).body.appointment.total_price, 50);
+  // Cliente que não é assinante nunca ganha cortesia.
+  const b4 = await call("POST", "/api/public/agendamentos", BOOK({ data: "2027-01-19", telefone: "(11) 98888-1234", nome: "Avulso" }));
+  assert.equal(b4.status, 201);
+  assert.equal((await call("POST", "/api/appointments/4/cortesia-clube")).status, 400);
   // Uso do clube no mês corrente (hoje é 2026-12; os agendamentos de
   // teste são de 2027-01, então o mês corrente está zerado — o controle
-  // de uso já foi provado acima pelo 3º agendamento cobrando R$ 50).
+  // de uso já foi provado acima pelo 3º agendamento).
   const uso = await call("GET", "/api/clients/1/clube");
   assert.equal(uso.body.usados, 0);
   assert.equal(uso.body.restantes, 2);
@@ -291,8 +300,9 @@ test("auth: cadastro por e-mail/senha cria tenant isolado com seed próprio; log
   assert.equal(troca.body.pagina_url, "/ze-barbearia");
   const servicosNovo = await call("GET", "/api/public/servicos", undefined, { "x-facin-tenant": "ze-barbearia" });
   assert.equal(servicosNovo.body.services.length, 6);
+  // O endereço antigo fica sem barbearia: a rota aberta responde 404.
   const servicosAntigo = await call("GET", "/api/public/servicos", undefined, { "x-facin-tenant": "barbearia-do-ze" });
-  assert.equal(servicosAntigo.body.services.length, 0);
+  assert.equal(servicosAntigo.status, 404);
   // Slug em uso e slug inválido são recusados.
   const authNovo = { Authorization: `Bearer ${troca.body.token}`, "x-facin-tenant": "ze-barbearia" };
   assert.equal((await call("POST", "/api/tenants/slug", { novo_slug: "default" }, authNovo)).status, 400);

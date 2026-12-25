@@ -82,6 +82,9 @@ registerPlanoRoutes(app);
 // ── Shared Schemas ─────────────────────────────────────────────────
 
 const ErrorSchema = z.object({ error: z.string() }).openapi("Error");
+
+/** Status que um agendamento pode ter (o mesmo que o painel mostra). */
+const STATUS_AGENDAMENTO = ["booked", "confirmed", "in_progress", "completed", "cancelled", "no_show"] as const;
 const OkSchema = z.object({ ok: z.boolean() }).openapi("Ok");
 const PlanoLimiteSchema = z.object({ error: z.string(), codigo: z.string() }).openapi("PlanoLimite");
 
@@ -489,14 +492,15 @@ app.openapi(getAppointment, async (c) => {
   const svcs = await query<Record<string, unknown>>(
     `SELECT aps.*, sv.name as service_name FROM appointment_services aps
      LEFT JOIN services sv ON sv.id = aps.service_id AND sv.tenant_id = aps.tenant_id
-     WHERE aps.appointment_id = ?`,
-    [id],
+     WHERE aps.appointment_id = ? AND aps.tenant_id = ?`,
+    [id, tenantId(c)],
   );
   apt.appointment_services = svcs;
 
+  // Só as notas desta barbearia (o id do agendamento é global).
   const notes = await query<Record<string, unknown>>(
-    "SELECT * FROM appointment_notes WHERE appointment_id = ? ORDER BY created_at DESC",
-    [id],
+    "SELECT * FROM appointment_notes WHERE appointment_id = ? AND tenant_id = ? ORDER BY created_at DESC",
+    [id, tenantId(c)],
   );
   apt.appointment_notes = notes;
 
@@ -636,7 +640,9 @@ const updateAppointment = createRoute({
     body: { content: { "application/json": { schema: z.object({
       client_id: z.number().int().optional(),
       staff_id: z.number().int().nullable().optional(),
-      status: z.string().optional(),
+      // Lista fechada: um status inventado ("concluido") passava sem contar
+      // no plano nem pedir forma de pagamento.
+      status: z.enum(STATUS_AGENDAMENTO).optional(),
       scheduled_date: z.string().optional(),
       start_time: z.string().optional(),
       end_time: z.string().optional(),
@@ -767,12 +773,19 @@ const addAppointmentNote = createRoute({
     params: IdParam,
     body: { content: { "application/json": { schema: z.object({ content: z.string() }) } } },
   },
-  responses: { 201: { description: "Note added", content: { "application/json": { schema: OkSchema } } } },
+  responses: {
+    201: { description: "Note added", content: { "application/json": { schema: OkSchema } } },
+    404: { description: "Not found", content: { "application/json": { schema: ErrorSchema } } },
+  },
 });
 
 app.openapi(addAppointmentNote, async (c) => {
   const { id } = c.req.valid("param");
   const { content } = c.req.valid("json");
+  // O id é global: sem esta conferência um dono gravava nota no agendamento
+  // de outra barbearia (e ela não conseguia apagar).
+  const apt = await get<{ id: number }>("SELECT id FROM appointments WHERE id = ? AND tenant_id = ?", [id, tenantId(c)]);
+  if (!apt) return c.json({ error: "Não encontrado" }, 404);
   await run("INSERT INTO appointment_notes (tenant_id, appointment_id, content) VALUES (?, ?, ?)", [tenantId(c), id, content]);
   return c.json({ ok: true }, 201);
 });
@@ -895,7 +908,7 @@ app.openapi(getClient, async (c) => {
              )) as service_names,
             (SELECT an.content
              FROM appointment_notes an
-             WHERE an.appointment_id = a.id
+             WHERE an.appointment_id = a.id AND an.tenant_id = a.tenant_id
              ORDER BY an.created_at DESC, an.id DESC
              LIMIT 1) as latest_note
      FROM appointments a LEFT JOIN staff s ON s.id = a.staff_id AND s.tenant_id = a.tenant_id

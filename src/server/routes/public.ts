@@ -17,6 +17,17 @@
  * POST /api/public/agendamentos/{codigo}/remarcar   { telefone, data,
  *      horario, profissional_id? }
  *
+ * Segurança das rotas abertas:
+ *  - Barbearia que não existe (sem linha em `tenants`, fora o piloto
+ *    `default`) responde 404 antes de ler plano, chamar o thelinkpays ou
+ *    criar qualquer linha.
+ *  - Agendar: no máximo 10 por hora por IP e barbearia (LIMITE_PUBLICO).
+ *    Buscar, cancelar e remarcar pedem código E telefone, com 10 tentativas
+ *    por IP em 15 min (LIMITE_CONSULTA).
+ *  - Horário ocupado (409) nunca diz de quem é: o rótulo é fixo.
+ *  - Agendar com o telefone de um assinante do clube NÃO usa a cortesia:
+ *    quem confere a pessoa e aplica a cortesia é o dono, no painel.
+ *
  * Preço nunca é inventado: vem do cadastro do serviço feito pelo dono.
  * Pix e WhatsApp vêm das configurações da própria barbearia. As variáveis
  * FACIN_PIX_* e FACIN_WHATSAPP do Worker só valem para o tenant piloto.
@@ -33,8 +44,11 @@ import { todayBusiness, partsInBusinessTz } from "../../shared/business-time.ts"
 import {
   getSettings, horarioDoDia, isFolga, folgasDoProfissional, pixDaLoja, type Settings,
 } from "../lib/settings.js";
-import { calcularSinal, clubeStatus, mesDe } from "../lib/retencao.js";
+import { calcularSinal } from "../lib/retencao.js";
 import { estadoDoPlano, MENSAGENS_PLANO } from "../lib/plano.js";
+import {
+  LIMITE_PUBLICO, LIMITE_CONSULTA, ipDoPedido, tentar, mensagemBloqueio,
+} from "../core/limite.js";
 import {
   gerarFilaParaAgendamento, carregarAgendamentoFila,
   limparFilaPendente, cancelarFilaPendente,
@@ -68,21 +82,25 @@ function addMinutes(time: string, minutes: number): string {
   return `${String(Math.floor(total / 60) % 24).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
 }
 
-async function busyForTenant(staffId: number, date: string, tenant: string): Promise<Busy[]> {
-  const appts = await query<{ start_time: string; end_time: string; client_name: string | null }>(
-    `SELECT a.start_time, a.end_time, cl.name as client_name
-     FROM appointments a
-     LEFT JOIN clients cl ON cl.id = a.client_id AND cl.tenant_id = a.tenant_id
-     WHERE a.tenant_id = ? AND a.staff_id = ? AND a.scheduled_date = ? AND a.status != 'cancelled'`,
-    [tenant, staffId, date],
+// Rótulos fixos da ocupação nas rotas abertas: nunca o nome do cliente que
+// está no horário nem o motivo do bloqueio que o dono escreveu.
+const ROTULO_AGENDAMENTO = "outro agendamento";
+const ROTULO_BLOQUEIO = "horário bloqueado";
+
+/** Ocupação de um profissional no dia, só com horários (rota aberta). */
+async function busyForTenant(staffId: number, date: string, tenant: string, ignorarId?: number): Promise<Busy[]> {
+  const appts = await query<{ start_time: string; end_time: string }>(
+    `SELECT a.start_time, a.end_time FROM appointments a
+     WHERE a.tenant_id = ? AND a.staff_id = ? AND a.scheduled_date = ? AND a.status != 'cancelled' AND a.id != ?`,
+    [tenant, staffId, date, ignorarId ?? 0],
   );
-  const blocks = await query<{ start_time: string; end_time: string; reason: string | null }>(
-    "SELECT start_time, end_time, reason FROM blocked_slots WHERE tenant_id = ? AND staff_id = ? AND blocked_date = ?",
+  const blocks = await query<{ start_time: string; end_time: string }>(
+    "SELECT start_time, end_time FROM blocked_slots WHERE tenant_id = ? AND staff_id = ? AND blocked_date = ?",
     [tenant, staffId, date],
   );
   return [
-    ...appts.map((a): Busy => ({ kind: "appointment", start_time: a.start_time, end_time: a.end_time, label: a.client_name || "outro agendamento" })),
-    ...blocks.map((b): Busy => ({ kind: "blocked", start_time: b.start_time, end_time: b.end_time, label: b.reason || "bloqueado" })),
+    ...appts.map((a): Busy => ({ kind: "appointment", start_time: a.start_time, end_time: a.end_time, label: ROTULO_AGENDAMENTO })),
+    ...blocks.map((b): Busy => ({ kind: "blocked", start_time: b.start_time, end_time: b.end_time, label: ROTULO_BLOQUEIO })),
   ];
 }
 
@@ -169,33 +187,54 @@ async function busyByStaffForDay(tenant: string, date: string, staffIds: number[
   for (const id of staffIds) map.set(id, []);
   if (staffIds.length === 0) return map;
   const placeholders = staffIds.map(() => "?").join(",");
-  const appts = await query<{ staff_id: number; start_time: string; end_time: string; client_name: string | null }>(
-    `SELECT a.staff_id, a.start_time, a.end_time, cl.name as client_name
-     FROM appointments a
-     LEFT JOIN clients cl ON cl.id = a.client_id AND cl.tenant_id = a.tenant_id
+  const appts = await query<{ staff_id: number; start_time: string; end_time: string }>(
+    `SELECT a.staff_id, a.start_time, a.end_time FROM appointments a
      WHERE a.tenant_id = ? AND a.scheduled_date = ? AND a.status != 'cancelled'
        AND a.staff_id IN (${placeholders})`,
     [tenant, date, ...staffIds],
   );
   for (const a of appts) {
     const list = map.get(a.staff_id) || [];
-    list.push({ kind: "appointment", start_time: a.start_time, end_time: a.end_time, label: a.client_name || "outro agendamento" });
+    list.push({ kind: "appointment", start_time: a.start_time, end_time: a.end_time, label: ROTULO_AGENDAMENTO });
     map.set(a.staff_id, list);
   }
-  const blocks = await query<{ staff_id: number; start_time: string; end_time: string; reason: string | null }>(
-    `SELECT staff_id, start_time, end_time, reason FROM blocked_slots
+  const blocks = await query<{ staff_id: number; start_time: string; end_time: string }>(
+    `SELECT staff_id, start_time, end_time FROM blocked_slots
      WHERE tenant_id = ? AND blocked_date = ? AND staff_id IN (${placeholders})`,
     [tenant, date, ...staffIds],
   );
   for (const b of blocks) {
     const list = map.get(b.staff_id) || [];
-    list.push({ kind: "blocked", start_time: b.start_time, end_time: b.end_time, label: b.reason || "bloqueado" });
+    list.push({ kind: "blocked", start_time: b.start_time, end_time: b.end_time, label: ROTULO_BLOQUEIO });
     map.set(b.staff_id, list);
   }
   return map;
 }
 
+/** A barbearia existe? O piloto `default` sempre existe (o seed cria). */
+export async function barbeariaExiste(tenant: string): Promise<boolean> {
+  if (tenant === DEFAULT_TENANT) return true;
+  const row = await get<{ tenant_id: string }>("SELECT tenant_id FROM tenants WHERE tenant_id = ?", [tenant]);
+  return Boolean(row);
+}
+
+/** Limite das buscas por código + telefone (buscar, cancelar, remarcar). 429 pronto ou null. */
+async function limiteConsulta(c: any): Promise<Response | null> {
+  const espera = await tentar([[`consulta:${ipDoPedido(c)}`, LIMITE_CONSULTA]]);
+  return espera > 0 ? c.json({ error: mensagemBloqueio(espera) }, 429) : null;
+}
+
 export function registerPublicRoutes(app: any): void {
+  // Barbearia inventada no ?tenant=: 404 antes de qualquer leitura de plano
+  // (que chamaria o thelinkpays com uma conta escolhida por quem visita) ou
+  // escrita. Vale para todas as /api/public/*, inclusive as registradas em
+  // outros arquivos (loja), menos o auth-config, que não depende de tenant.
+  app.use("/api/public/*", async (c: any, next: () => Promise<void>) => {
+    if (c.req.path === "/api/public/auth-config") { await next(); return; }
+    if (!(await barbeariaExiste(tenantId(c)))) return c.json({ error: "Barbearia não encontrada." }, 404);
+    await next();
+  });
+
   const listServices = createRoute({
     method: "get",
     path: "/api/public/servicos",
@@ -339,6 +378,9 @@ export function registerPublicRoutes(app: any): void {
   app.openapi(book, async (c: any) => {
     const body = c.req.valid("json");
     const tenant = tenantId(c);
+    // Sem teto por barbearia (deixaria qualquer um travar a agenda de outro).
+    const espera = await tentar([[`pub:${tenant}:${ipDoPedido(c)}`, LIMITE_PUBLICO]]);
+    if (espera > 0) return c.json({ error: mensagemBloqueio(espera) }, 429);
     const plano = await estadoDoPlano(tenant);
     if (!plano.pode_criar_agendamento) {
       return c.json({ error: MENSAGENS_PLANO.publicoPausado, codigo: "agenda_pausada" }, 402);
@@ -355,7 +397,7 @@ export function registerPublicRoutes(app: any): void {
     const services = await loadServices(tenant, ids);
     if (!services) return c.json({ error: "Serviço não encontrado." }, 404);
     const totalDuration = services.reduce((sum, s) => sum + s.duration, 0);
-    let totalPrice = services.reduce((sum, s) => sum + s.price, 0);
+    const totalPrice = services.reduce((sum, s) => sum + s.price, 0);
 
     if (isPastDate(body.data)) {
       return c.json({ error: "Não dá para agendar num dia que já passou." }, 400);
@@ -412,19 +454,10 @@ export function registerPublicRoutes(app: any): void {
       client = { id: Number(result.lastInsertRowid) };
     }
 
-    // Clube de assinaturas: assinante com cortesia disponível no mês não
-    // paga este atendimento (valor 0, registrado como cortesia do clube).
-    let clubeCortesia = false;
-    const clientRow = await get<{ id: number; assinante_clube: number }>(
-      "SELECT id, assinante_clube FROM clients WHERE id = ? AND tenant_id = ?", [client.id, tenant],
-    );
-    if (clientRow) {
-      const clube = await clubeStatus(tenant, settings, clientRow, mesDe(body.data));
-      if (clube.cortesiaDisponivel) {
-        totalPrice = 0;
-        clubeCortesia = true;
-      }
-    }
+    // Clube de assinaturas: a agenda aberta não sabe se quem digitou o
+    // telefone é mesmo o assinante, então nunca usa a cortesia aqui. O dono
+    // aplica no painel (POST /api/appointments/{id}/cortesia-clube).
+    const clubeCortesia = false;
 
     // Sinal via Pix: valor fixo ou % do total. Sem chave Pix configurada o
     // sinal NÃO pode ser exigido — o agendamento segue normal e a resposta
@@ -541,6 +574,8 @@ export function registerPublicRoutes(app: any): void {
     },
   });
   app.openapi(lookup, async (c: any) => {
+    const barrado = await limiteConsulta(c);
+    if (barrado) return barrado;
     const body = c.req.valid("json");
     const apt = await findOwnAppointment(tenantId(c), body.codigo, body.telefone);
     if (!apt) {
@@ -570,6 +605,8 @@ export function registerPublicRoutes(app: any): void {
     },
   });
   app.openapi(cancel, async (c: any) => {
+    const barrado = await limiteConsulta(c);
+    if (barrado) return barrado;
     const { codigo } = c.req.valid("param");
     const body = c.req.valid("json");
     const tenant = tenantId(c);
@@ -619,6 +656,8 @@ export function registerPublicRoutes(app: any): void {
     },
   });
   app.openapi(reschedule, async (c: any) => {
+    const barrado = await limiteConsulta(c);
+    if (barrado) return barrado;
     const { codigo } = c.req.valid("param");
     const body = c.req.valid("json");
     const tenant = tenantId(c);
@@ -654,21 +693,8 @@ export function registerPublicRoutes(app: any): void {
       if (await isFolga(tenant, staff.id, body.data)) {
         return c.json({ error: `${staff.name} está de folga neste dia.` }, 400);
       }
-      // Conflitos ignorando o próprio agendamento: recalcular sem ele.
-      const appts = await query<{ start_time: string; end_time: string }>(
-        `SELECT a.start_time, a.end_time FROM appointments a
-         WHERE a.tenant_id = ? AND a.staff_id = ? AND a.scheduled_date = ? AND a.status != 'cancelled' AND a.id != ?`,
-        [tenant, staff.id, body.data, apt.id],
-      );
-      const blocks = await query<{ start_time: string; end_time: string; reason: string | null }>(
-        "SELECT start_time, end_time, reason FROM blocked_slots WHERE tenant_id = ? AND staff_id = ? AND blocked_date = ?",
-        [tenant, staff.id, body.data],
-      );
-      const busyWithoutSelf: Busy[] = [
-        ...appts.map((a): Busy => ({ kind: "appointment", start_time: a.start_time, end_time: a.end_time, label: "outro agendamento" })),
-        ...blocks.map((b): Busy => ({ kind: "blocked", start_time: b.start_time, end_time: b.end_time, label: b.reason || "bloqueado" })),
-      ];
-      const conflicts = findConflicts(body.horario, endTime, busyWithoutSelf);
+      // Conflitos ignorando o próprio agendamento.
+      const conflicts = findConflicts(body.horario, endTime, await busyForTenant(staff.id, body.data, tenant, apt.id as number));
       if (conflicts.length > 0) {
         return c.json({ error: `${staff.name} já está ocupado nesse horário. Escolha outro horário.`, conflicts }, 409);
       }
