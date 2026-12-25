@@ -63,7 +63,9 @@ async function criarBarbearia(call: Awaited<ReturnType<typeof setup>>["call"], n
 }
 
 function amanha(): string {
+  // Próximo dia útil a partir de depois de amanhã (a barbearia fecha no domingo).
   const d = new Date(Date.now() + 2 * 24 * 3600 * 1000);
+  while (d.getUTCDay() === 0) d.setUTCDate(d.getUTCDate() + 1);
   return d.toISOString().slice(0, 10);
 }
 
