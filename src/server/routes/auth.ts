@@ -20,8 +20,20 @@
  * POST /api/tenants/slug              dono: troca o slug da barbearia (se livre,
  *                                     uma vez só e antes do plano pago)
  *
- * Cadastro: no máximo 5 por IP por hora. Login: 5 erros por e-mail ou 20 por
- * IP em 15 minutos bloqueiam por um tempo (lib/limite.ts).
+ * Limites (core/limite.ts, `tentar`): cada tentativa conta ANTES de conferir
+ * a senha, numa instrução só, então uma rajada em paralelo não passa. Login:
+ * 5 tentativas por e-mail ou 20 por IP em 15 minutos bloqueiam por um tempo.
+ * Cadastro (e-mail ou Google): 5 tentativas por IP por hora, inclusive as
+ * que dão "e-mail já tem conta".
+ *
+ * Google: entra só pela conta já ligada a este Google (`google_sub`). E-mail
+ * que já tem conta com senha não é ligado nem entra (409): o cadastro não
+ * confirma o e-mail, então quem cadastrou o e-mail de outra pessoa não pode
+ * receber a entrada dela pelo Google.
+ *
+ * Endereço em uso (`slugEmUso`): um slug é de alguém se QUALQUER tabela da
+ * barbearia tem linha para ele, não só `tenants`. O cadastro e a troca de
+ * endereço nunca pegam nem apagam dados de outra barbearia.
  */
 import { createRoute, z } from "@clawnify/app";
 import { query, get, run } from "../db.js";
@@ -30,8 +42,7 @@ import {
   hashPin, verifyPin, hashLegado, generateJwtSecret, signOwnerToken, requireOwner,
 } from "../lib/auth.js";
 import {
-  LIMITE_CONTA, LIMITE_IP, LIMITE_CADASTRO, ipDoPedido, segundosBloqueado,
-  registrarTentativa, limparTentativas, mensagemBloqueio,
+  LIMITE_CONTA, LIMITE_IP, LIMITE_CADASTRO, ipDoPedido, tentar, limparTentativas, mensagemBloqueio,
 } from "../core/limite.js";
 import { estadoDoPlano } from "../lib/plano.js";
 import { verificarIdTokenGoogle as verificarGoogle } from "../core/google.js";
@@ -48,6 +59,39 @@ function isValidSenha(senha: string): boolean {
   return typeof senha === "string" && senha.length >= 8 && senha.length <= 128;
 }
 
+/**
+ * Tabelas com `tenant_id` que a troca de endereço move (todas as do
+ * schema.sql, fora `tenants`, `owner_auth` e `configuracoes`, tratadas à
+ * parte). O contador APT é global e não está aqui.
+ */
+const TABELAS_DO_TENANT = [
+  "clients", "staff", "services", "appointments", "appointment_services",
+  "appointment_notes", "blocked_slots", "products", "mensagens_agendadas",
+  "mensagem_envios", "folgas_profissional", "lembretes_fila",
+  "vendas_produtos", "clube_pagamentos", "tenant_contas",
+  "tenant_plano", "uso_mensal",
+];
+
+/**
+ * O endereço já é de alguém? Olha `tenants`, `owner_auth`, `configuracoes` e
+ * TODAS as tabelas da barbearia. A única linha que não conta é a de plano
+ * grátis em `tenant_plano`, que a leitura do plano podia criar para qualquer
+ * `?tenant=` antes do 404 das rotas abertas (ver `limparLinhaSolta`).
+ */
+export async function slugEmUso(slug: string): Promise<boolean> {
+  if (slugReservado(slug)) return true;
+  for (const tabela of ["tenants", "owner_auth", "configuracoes", ...TABELAS_DO_TENANT]) {
+    if (tabela === "tenant_plano") continue;
+    if (await get(`SELECT 1 AS n FROM ${tabela} WHERE tenant_id = ? LIMIT 1`, [slug])) return true;
+  }
+  return Boolean(await get("SELECT 1 AS n FROM tenant_plano WHERE tenant_id = ? AND plano <> 'gratis'", [slug]));
+}
+
+/** Apaga a linha solta de plano grátis de um endereço livre (só chame depois de `slugEmUso` dar false). */
+async function limparLinhaSolta(slug: string): Promise<void> {
+  await run("DELETE FROM tenant_plano WHERE tenant_id = ? AND plano = 'gratis'", [slug]);
+}
+
 /** Slug livre para o nome da barbearia ("Barbearia do Carlos" -> "barbearia-do-carlos", "-2" se ocupado). */
 async function slugLivre(nome: string): Promise<string | null> {
   const base = slugifyTenant(nome);
@@ -55,9 +99,8 @@ async function slugLivre(nome: string): Promise<string | null> {
   for (let i = 0; i < 20; i++) {
     const slug = i === 0 ? base : `${base}-${i + 1}`;
     // "/painel", "/comecar"... são rotas do app: o nome vira "painel-2".
-    if (slugReservado(slug)) continue;
-    const row = await get<{ tenant_id: string }>("SELECT tenant_id FROM tenants WHERE tenant_id = ?", [slug]);
-    if (!row) return slug;
+    // Endereço com dado de outra barbearia (mesmo sem linha em tenants): pula.
+    if (!(await slugEmUso(slug))) return slug;
   }
   return null;
 }
@@ -81,6 +124,9 @@ async function criarTenantConta(c: any, opts: {
   const email = opts.email.trim().toLowerCase();
   const existente = await get<{ id: number }>("SELECT id FROM tenant_contas WHERE email = ?", [email]);
   if (existente) return null;
+  await limparLinhaSolta(slug);
+  // Segredo sempre novo: um cadastro nunca recebe token assinado com o
+  // segredo de uma barbearia que já existe.
   const jwtSecret = generateJwtSecret();
   // conta_id = a conta no thelinkpays. Aleatório e fixo: não muda quando o
   // dono troca o endereço, e uma barbearia nova que pegar um endereço antigo
@@ -160,8 +206,7 @@ export function registerAuthRoutes(app: any): void {
     },
   });
   app.openapi(cadastro, async (c: any) => {
-    const chaveIp = `comecar:${ipDoPedido(c)}`;
-    const espera = await segundosBloqueado([chaveIp]);
+    const espera = await tentar([[`comecar:${ipDoPedido(c)}`, LIMITE_CADASTRO]]);
     if (espera > 0) return c.json({ error: mensagemBloqueio(espera) }, 429);
     const body = c.req.valid("json");
     const email = (body.email ?? "").trim().toLowerCase();
@@ -176,7 +221,6 @@ export function registerAuthRoutes(app: any): void {
       nomeDono: body.nome_dono, email, senhaHash: await hashPin(body.senha),
     });
     if (!criada) return c.json({ error: "Não consegui criar a conta — tente outro nome." }, 409);
-    await registrarTentativa(chaveIp, LIMITE_CADASTRO);
     return c.json({
       token: criada.token, tenant: criada.tenant,
       pagina_url: paginaDaLoja(criada.tenant), painel_url: `/painel?tenant=${criada.tenant}`,
@@ -200,18 +244,16 @@ export function registerAuthRoutes(app: any): void {
   app.openapi(login, async (c: any) => {
     const body = c.req.valid("json");
     const email = (body.email ?? "").trim().toLowerCase();
-    const chaves = [`senha:${email}`, `ip:${ipDoPedido(c)}`];
-    const espera = await segundosBloqueado(chaves);
+    const chaveConta = `senha:${email}`;
+    const espera = await tentar([[chaveConta, LIMITE_CONTA], [`ip:${ipDoPedido(c)}`, LIMITE_IP]]);
     if (espera > 0) return c.json({ error: mensagemBloqueio(espera) }, 429);
     const conta = await get<{ tenant_id: string; senha_hash: string }>(
       "SELECT tenant_id, senha_hash FROM tenant_contas WHERE email = ?", [email],
     );
     if (!conta || !conta.senha_hash || !(await verifyPin(body.senha, conta.senha_hash))) {
-      await registrarTentativa(chaves[0], LIMITE_CONTA);
-      await registrarTentativa(chaves[1], LIMITE_IP);
       return c.json({ error: "E-mail ou senha incorretos." }, 401);
     }
-    await limparTentativas(chaves[0]);
+    await limparTentativas(chaveConta);
     if (hashLegado(conta.senha_hash)) {
       await run("UPDATE tenant_contas SET senha_hash = ? WHERE email = ?", [await hashPin(body.senha), email]);
     }
@@ -230,6 +272,7 @@ export function registerAuthRoutes(app: any): void {
         precisa_cadastro: z.boolean().optional(), email: z.string().optional(), nome: z.string().optional(),
       }) } } },
       401: { description: "Token Google inválido", content: { "application/json": { schema: ErrorSchema } } },
+      409: { description: "E-mail com conta de senha: entre com e-mail e senha", content: { "application/json": { schema: z.object({ error: z.string(), codigo: z.string() }) } } },
       503: { description: "Login com Google desligado", content: { "application/json": { schema: ErrorSchema } } },
     },
   });
@@ -240,12 +283,32 @@ export function registerAuthRoutes(app: any): void {
     const body = c.req.valid("json");
     const info = await verificarIdTokenGoogle(c, body.id_token);
     if (!info) return c.json({ error: "Não consegui confirmar sua conta Google — tente de novo." }, 401);
-    const conta = await get<{ tenant_id: string }>(
-      "SELECT tenant_id FROM tenant_contas WHERE google_sub = ? OR email = ?",
-      [info.sub || `__sem_sub_${info.email}`, info.email],
+    // Entra pela conta já ligada a este Google (google_sub), nunca só pelo e-mail.
+    let conta = await get<{ tenant_id: string }>(
+      "SELECT tenant_id FROM tenant_contas WHERE google_sub = ? AND google_sub <> ''", [info.sub],
     );
     if (!conta) {
-      return c.json({ precisa_cadastro: true, email: info.email, nome: info.nome }, 200);
+      const porEmail = await get<{ tenant_id: string; senha_hash: string; google_sub: string }>(
+        "SELECT tenant_id, senha_hash, COALESCE(google_sub, '') AS google_sub FROM tenant_contas WHERE email = ?", [info.email],
+      );
+      if (!porEmail) {
+        return c.json({ precisa_cadastro: true, email: info.email, nome: info.nome }, 200);
+      }
+      // E-mail com senha (ou ligado a outro Google): não liga nem entra.
+      if (porEmail.senha_hash || porEmail.google_sub) {
+        return c.json({
+          error: "Este e-mail já tem conta com senha. Entre com e-mail e senha; o Google não é ligado automaticamente.",
+          codigo: "conta_com_senha",
+        }, 409);
+      }
+      // Conta sem senha e sem Google (criada pelo antigo Cloudflare Access,
+      // que conferia o e-mail): liga este Google e entra.
+      const ligou = await run(
+        "UPDATE tenant_contas SET google_sub = ? WHERE email = ? AND senha_hash = '' AND COALESCE(google_sub, '') = ''",
+        [info.sub, info.email],
+      );
+      if (!ligou.changes) return c.json({ error: "Não consegui ligar a conta Google — tente de novo.", codigo: "corrida" }, 409);
+      conta = { tenant_id: porEmail.tenant_id };
     }
     const token = await tokenParaTenant(c, conta.tenant_id);
     if (!token) return c.json({ error: "Conta sem acesso configurado." }, 401);
@@ -273,8 +336,7 @@ export function registerAuthRoutes(app: any): void {
     if (typeof c.env?.GOOGLE_CLIENT_ID !== "string" || !c.env.GOOGLE_CLIENT_ID) {
       return c.json({ error: "O login com Google ainda não foi configurado." }, 503);
     }
-    const chaveIp = `comecar:${ipDoPedido(c)}`;
-    const espera = await segundosBloqueado([chaveIp]);
+    const espera = await tentar([[`comecar:${ipDoPedido(c)}`, LIMITE_CADASTRO]]);
     if (espera > 0) return c.json({ error: mensagemBloqueio(espera) }, 429);
     const body = c.req.valid("json");
     const info = await verificarIdTokenGoogle(c, body.id_token);
@@ -288,7 +350,6 @@ export function registerAuthRoutes(app: any): void {
       nomeDono: info.nome || info.email, email: info.email, googleSub: info.sub,
     });
     if (!criada) return c.json({ error: "Não consegui criar a conta — tente outro nome." }, 409);
-    await registrarTentativa(chaveIp, LIMITE_CADASTRO);
     return c.json({
       token: criada.token, tenant: criada.tenant,
       pagina_url: paginaDaLoja(criada.tenant), painel_url: `/painel?tenant=${criada.tenant}`,
@@ -332,18 +393,13 @@ export function registerAuthRoutes(app: any): void {
     if ((await estadoDoPlano(tenant)).plano === "pago") {
       return c.json({ error: "Com o plano pago ativo, a troca de endereço é feita pelo suporte." }, 403);
     }
-    const ocupado = await get<{ tenant_id: string }>("SELECT tenant_id FROM tenants WHERE tenant_id = ?", [novo]);
-    if (ocupado) return c.json({ error: "Esse endereço já está em uso — escolha outro." }, 409);
+    // Em uso = qualquer linha de qualquer tabela para o endereço (inclusive
+    // barbearia antiga sem linha em tenants). Nunca apaga dado do destino.
+    if (await slugEmUso(novo)) return c.json({ error: "Esse endereço já está em uso — escolha outro." }, 409);
+    await limparLinhaSolta(novo);
     // Renomeia o tenant em TODAS as tabelas (o tenant_id é a chave de
     // isolamento; o slug é só o nome dele). O contador APT é global e não muda.
-    const tabelas = [
-      "clients", "staff", "services", "appointments", "appointment_services",
-      "appointment_notes", "blocked_slots", "products", "mensagens_agendadas",
-      "mensagem_envios", "folgas_profissional", "lembretes_fila",
-      "vendas_produtos", "clube_pagamentos", "tenant_contas",
-      "tenant_plano", "uso_mensal",
-    ];
-    for (const t of tabelas) {
+    for (const t of TABELAS_DO_TENANT) {
       await run(`UPDATE ${t} SET tenant_id = ? WHERE tenant_id = ?`, [novo, tenant]);
     }
     await run("UPDATE owner_auth SET tenant_id = ? WHERE tenant_id = ?", [novo, tenant]);

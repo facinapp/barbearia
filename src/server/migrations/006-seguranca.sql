@@ -10,6 +10,10 @@
 --    continua com ele; as outras barbearias cadastram o próprio Pix.
 --  - Troca de endereço registrada (só uma vez, antes de pagar).
 --  - Tabela de tentativas para o limite de login e de cadastro.
+--  - Barbearia antiga com acesso (owner_auth) e sem linha em `tenants` ganha
+--    a linha (conta_id = tenant_id, a mesma conta que o main usa). Sem ela,
+--    as rotas abertas respondem 404 e o endereço podia ser tomado.
+--    Rodar DEPOIS da 005 (precisa de conta_id) e do ALTER de slug_trocado_em.
 --  - conta_id dos tenants novos passa a ser aleatório (feito no código;
 --    os existentes continuam com o valor atual, que nenhum tenant novo
 --    consegue mais repetir).
@@ -18,3 +22,4 @@ ALTER TABLE configuracoes ADD COLUMN pix_nome TEXT NOT NULL DEFAULT '';
 ALTER TABLE configuracoes ADD COLUMN pix_cidade TEXT NOT NULL DEFAULT '';
 ALTER TABLE tenants ADD COLUMN slug_trocado_em TEXT NOT NULL DEFAULT '';
 CREATE TABLE IF NOT EXISTS tentativas_login (chave TEXT PRIMARY KEY, tentativas INTEGER NOT NULL DEFAULT 0, janela_inicio INTEGER NOT NULL DEFAULT 0, bloqueado_ate INTEGER NOT NULL DEFAULT 0);
+INSERT OR IGNORE INTO tenants (tenant_id, nome, whatsapp, conta_id, slug_trocado_em) SELECT tenant_id, '', '', tenant_id, '' FROM owner_auth WHERE tenant_id NOT IN (SELECT tenant_id FROM tenants);

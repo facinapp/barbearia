@@ -21,8 +21,7 @@ import {
   ownerAuthSource, createOwnerAuth, isValidPin, getOwnerAuth, podeCriarPrimeiroPin,
 } from "../lib/auth.js";
 import {
-  LIMITE_CONTA, LIMITE_IP, ipDoPedido, segundosBloqueado, registrarTentativa,
-  limparTentativas, mensagemBloqueio,
+  LIMITE_CONTA, LIMITE_IP, ipDoPedido, tentar, limparTentativas, mensagemBloqueio,
 } from "../core/limite.js";
 import { todayBusiness, nowTimeBusiness } from "../../shared/business-time.ts";
 
@@ -104,15 +103,15 @@ export function registerOwnerRoutes(app: any): void {
       return c.json({ error: "Login do dono não configurado neste ambiente — crie o PIN de acesso primeiro." }, 503);
     }
     const body = c.req.valid("json");
-    const chaves = [`pin:${tenant}`, `ip:${ipDoPedido(c)}`];
-    const espera = await segundosBloqueado(chaves);
+    // Conta antes de conferir (tentar, atômico): uma rajada de PINs em
+    // paralelo não passa das 5 tentativas.
+    const chavePin = `pin:${tenant}`;
+    const espera = await tentar([[chavePin, LIMITE_CONTA], [`ip:${ipDoPedido(c)}`, LIMITE_IP]]);
     if (espera > 0) return c.json({ error: mensagemBloqueio(espera) }, 429);
     if (!(await verifyOwnerPin(c, tenant, body.pin))) {
-      await registrarTentativa(chaves[0], LIMITE_CONTA);
-      await registrarTentativa(chaves[1], LIMITE_IP);
       return c.json({ error: "PIN incorreto." }, 401);
     }
-    await limparTentativas(chaves[0]);
+    await limparTentativas(chavePin);
     const secret = await resolveOwnerSecret(c, tenant);
     if (!secret) return c.json({ error: "Login do dono não configurado neste ambiente." }, 503);
     return c.json({ token: await signOwnerToken(secret, tenant) }, 200);

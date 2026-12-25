@@ -240,3 +240,129 @@ test("A3: sem as colunas pix_* (migração 006 não aplicada) a vitrine dá erro
     console.error = original;
   }
 });
+
+// ── Logins com tentar (conta antes de conferir) ───────────────────
+
+test("limite: 30 PINs errados em paralelo passam no máximo 5 da porta", async (t) => {
+  const { call } = await setup(t);
+  const setupPin = await call("POST", "/api/owner/setup", { pin: "4821" });
+  assert.equal(setupPin.status, 201, JSON.stringify(setupPin.body));
+  const respostas = await Promise.all(Array.from({ length: 30 }, (_, i) =>
+    call("POST", "/api/owner/login", { pin: String(1000 + i) }, { "cf-connecting-ip": `198.18.0.${i + 1}` })));
+  const passaram = respostas.filter((r) => r.status !== 429);
+  assert.ok(passaram.length <= 5, `passaram ${passaram.length}`);
+  // Bloqueado, nem o PIN certo entra.
+  assert.equal((await call("POST", "/api/owner/login", { pin: "4821" }, { "cf-connecting-ip": "198.18.1.1" })).status, 429);
+});
+
+test("limite: 30 senhas erradas em paralelo passam no máximo 5 da porta", async (t) => {
+  const { call } = await setup(t);
+  await criarBarbearia(call, "Barbearia Senha");
+  const email = `r2-${emails}@teste.com`;
+  const respostas = await Promise.all(Array.from({ length: 30 }, (_, i) =>
+    call("POST", "/api/auth/login", { email, senha: `errada-${i}` }, { "cf-connecting-ip": `198.18.2.${i + 1}` })));
+  assert.ok(respostas.filter((r) => r.status !== 429).length <= 5);
+  assert.equal((await call("POST", "/api/auth/login", { email, senha: "segredo123" }, { "cf-connecting-ip": "198.18.3.1" })).status, 429);
+});
+
+// ── Google só pelo google_sub ─────────────────────────────────────
+
+function googleFalso(t: { after: (fn: () => void) => void }, contas: Record<string, { email: string; sub: string }>) {
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (url: string | URL | Request) => {
+    const token = new URL(String(url)).searchParams.get("id_token") ?? "";
+    const conta = contas[token];
+    if (!conta) return new Response("{}", { status: 400 });
+    return new Response(JSON.stringify({
+      aud: "cliente-teste", iss: "accounts.google.com", email_verified: "true",
+      exp: String(Math.floor(Date.now() / 1000) + 600), email: conta.email, sub: conta.sub, name: "Pessoa",
+    }), { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+  t.after(() => { globalThis.fetch = original; });
+}
+
+test("Google: e-mail com conta de senha não entra nem liga (409); conta ligada entra pelo google_sub", async (t) => {
+  googleFalso(t, {
+    vitima: { email: "vitima@exemplo.com", sub: "sub-vitima" },
+    nova: { email: "nova@exemplo.com", sub: "sub-nova" },
+    trocou: { email: "outro-email@exemplo.com", sub: "sub-nova" },
+  });
+  const { db, call } = await setup(t, { GOOGLE_CLIENT_ID: "cliente-teste" });
+  // Alguém cadastrou com senha o e-mail da vítima (o cadastro não confirma e-mail).
+  const intruso = await call("POST", "/api/auth/cadastro", {
+    nome_barbearia: "Barbearia Intrusa", nome_dono: "Intruso", email: "vitima@exemplo.com", senha: "segredo123",
+  }, { "cf-connecting-ip": "198.18.4.1" });
+  assert.equal(intruso.status, 201);
+  const r = await call("POST", "/api/auth/google", { id_token: "vitima" });
+  assert.equal(r.status, 409);
+  assert.equal(r.body.codigo, "conta_com_senha");
+  assert.equal(r.body.token, undefined);
+  const linha = db.prepare("SELECT google_sub FROM tenant_contas WHERE email = 'vitima@exemplo.com'").get() as { google_sub: string };
+  assert.equal(linha.google_sub, "");
+  // Cadastro pelo Google e entrada depois, mesmo com o e-mail trocado no Google.
+  const cad = await call("POST", "/api/auth/google/cadastro", { id_token: "nova", nome_barbearia: "Barbearia Google" }, { "cf-connecting-ip": "198.18.4.2" });
+  assert.equal(cad.status, 201, JSON.stringify(cad.body));
+  const entra = await call("POST", "/api/auth/google", { id_token: "trocou" });
+  assert.equal(entra.status, 200);
+  assert.equal(entra.body.tenant, cad.body.tenant);
+});
+
+// ── Endereço em uso: qualquer tabela conta ────────────────────────
+
+function criarOrfa(db: DatabaseSync, slug: string) {
+  // Barbearia antiga: acesso e clientes, sem linha em tenants.
+  db.prepare("INSERT INTO owner_auth (tenant_id, pin_hash, jwt_secret) VALUES (?, '', ?)").run(slug, `segredo-orfa-${slug}`);
+  db.prepare("INSERT INTO clients (tenant_id, name, phone) VALUES (?, 'Cliente Antigo', '11977776666')").run(slug);
+}
+
+test("endereço em uso: troca para o slug de uma barbearia sem linha em tenants é 409 e não mexe nos dados dela", async (t) => {
+  const { db, call } = await setup(t);
+  criarOrfa(db, "navalha-antiga");
+  const nova = await criarBarbearia(call, "Barbearia Nova Troca");
+  const troca = await call("POST", "/api/tenants/slug", { novo_slug: "navalha-antiga" }, nova.auth);
+  assert.equal(troca.status, 409, JSON.stringify(troca.body));
+  const auth = db.prepare("SELECT jwt_secret FROM owner_auth WHERE tenant_id = 'navalha-antiga'").get() as { jwt_secret: string };
+  assert.equal(auth.jwt_secret, "segredo-orfa-navalha-antiga");
+  const clientes = db.prepare("SELECT name FROM clients WHERE tenant_id = 'navalha-antiga'").all() as { name: string }[];
+  assert.deepEqual(clientes.map((c) => c.name), ["Cliente Antigo"]);
+  // A nova continua no endereço dela, com os dados dela.
+  assert.equal((db.prepare("SELECT COUNT(*) AS n FROM services WHERE tenant_id = ?").get(nova.tenant) as { n: number }).n > 0, true);
+});
+
+test("endereço em uso: cadastro com o nome de uma barbearia sem linha em tenants nunca cai no endereço dela", async (t) => {
+  const { db, call } = await setup(t);
+  criarOrfa(db, "navalha-antiga");
+  const r = await call("POST", "/api/auth/cadastro", {
+    nome_barbearia: "Navalha Antiga", nome_dono: "Outro Dono", email: "outro@teste.com", senha: "segredo123",
+  }, { "cf-connecting-ip": "198.18.5.1" });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  assert.equal(r.body.tenant, "navalha-antiga-2");
+  const auth = db.prepare("SELECT jwt_secret FROM owner_auth WHERE tenant_id = 'navalha-antiga'").get() as { jwt_secret: string };
+  assert.equal(auth.jwt_secret, "segredo-orfa-navalha-antiga");
+  assert.equal((db.prepare("SELECT COUNT(*) AS n FROM tenant_contas WHERE tenant_id = 'navalha-antiga'").get() as { n: number }).n, 0);
+});
+
+test("endereço livre com só a linha solta de plano grátis: troca passa e apaga só essa linha", async (t) => {
+  const { db, call } = await setup(t);
+  db.prepare("INSERT INTO tenant_plano (tenant_id, plano) VALUES ('endereco-solto', 'gratis')").run();
+  const nova = await criarBarbearia(call, "Barbearia Solta");
+  const troca = await call("POST", "/api/tenants/slug", { novo_slug: "endereco-solto" }, nova.auth);
+  assert.equal(troca.status, 200, JSON.stringify(troca.body));
+  // Plano pago num endereço é sempre "em uso".
+  db.prepare("INSERT INTO tenant_plano (tenant_id, plano) VALUES ('endereco-pago', 'pago')").run();
+  const outra = await criarBarbearia(call, "Barbearia Outra");
+  assert.equal((await call("POST", "/api/tenants/slug", { novo_slug: "endereco-pago" }, outra.auth)).status, 409);
+});
+
+test("migração 006: barbearia com owner_auth e sem linha em tenants ganha a linha (conta_id = tenant_id)", async (t) => {
+  const { db, call } = await setup(t);
+  criarOrfa(db, "navalha-antiga");
+  const sql = readFileSync(new URL("./migrations/006-seguranca.sql", import.meta.url), "utf8")
+    .split("\n").find((l) => l.startsWith("INSERT OR IGNORE INTO tenants"));
+  assert.ok(sql, "a 006 cria as linhas que faltam em tenants");
+  db.exec(sql!);
+  db.exec(sql!); // pode rodar de novo
+  const row = db.prepare("SELECT conta_id FROM tenants WHERE tenant_id = 'navalha-antiga'").get() as { conta_id: string };
+  assert.equal(row.conta_id, "navalha-antiga");
+  assert.equal((await call("GET", "/api/public/loja", undefined, { "x-facin-tenant": "navalha-antiga" })).status, 200);
+});
