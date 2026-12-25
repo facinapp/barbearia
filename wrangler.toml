@@ -21,7 +21,7 @@ database_id = "52fa1fee-e6dd-47dc-b599-e9376163ee92"
 #
 # Cobrança: THELINKPAYS_SECRET (tlp_sk_...) é SEGREDO, nunca vai neste
 # arquivo: `wrangler secret put THELINKPAYS_SECRET`. Sem ele (ou sem o SDK
-# em src/server/lib/thelinkpays-sdk.ts) o plano fica no modo manual.
+# em src/server/core/thelinkpays-sdk.ts) o plano fica no modo manual.
 [vars]
 FACIN_SHOP_NAME = "Barbearia Piloto"
 THELINKPAYS_URL = "https://thelinkpays.com"

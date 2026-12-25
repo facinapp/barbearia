@@ -122,3 +122,8 @@ src/client/
 ## Licença
 
 MIT (Clawnify, 2026), ver `LICENSE`.
+
+## Publicação e plano pago
+
+- Todo merge no `main` publica o Worker `facin-barbearia` sozinho (Cloudflare Workers Builds: `npm run build` e `npx wrangler deploy`). A migração do D1 **não** roda sozinha: aplique as de `src/server/migrations/` à mão (ver "Banco"), uma instrução por vez, **antes** do merge. O código anterior aceita o schema novo; o código novo não roda no schema antigo.
+- O plano pago é vendido no thelinkpays. O Worker precisa do segredo `THELINKPAYS_SECRET` (chave `tlp_sk_` do Studio › Apps, gravada no painel do Cloudflare) e da var `THELINKPAYS_URL` (já no `wrangler.toml`). A conta no thelinkpays é o `tenants.conta_id` da barbearia: as lojas antigas ficam com o próprio `tenant_id` (a migração 005 copia), as novas ganham um id aleatório no cadastro. O limite do grátis é `agendamentos_mes`, definido no Studio; sem ele (ou com o thelinkpays fora do ar) vale o teto local do grátis.
