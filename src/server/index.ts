@@ -46,9 +46,9 @@ app.use("*", async (_c, next) => {
 
 // Guarda do dono: TUDO em /api/* exige token do dono, EXCETO a agenda
 // pública, o login/setup/status e o OpenAPI (só o formato das rotas).
-// Sem PIN configurado em nenhuma fonte, requireOwner deixa passar
-// (modo piloto); a partir do momento em que o PIN existe, o painel
-// inteiro — leitura, escrita e exclusão — fica atrás do login.
+// Não há modo piloto aberto: sem token válido do tenant, requireOwner
+// responde 401. O /api/owner/setup só cria o primeiro PIN do `default`
+// num banco sem nenhum dono (conferido em routes/owner.ts).
 app.use("*", async (c: any, next: () => Promise<void>) => {
   const path: string = c.req.path || "";
   if (!path.startsWith("/api/")) { await next(); return; }
@@ -82,6 +82,12 @@ registerPlanoRoutes(app);
 // ── Shared Schemas ─────────────────────────────────────────────────
 
 const ErrorSchema = z.object({ error: z.string() }).openapi("Error");
+
+/** Tamanho da página nas listas do painel: 1 a 200 (padrão 50). */
+function limiteDaPagina(valor: string | undefined): number {
+  const n = parseInt(valor || "50", 10);
+  return Number.isFinite(n) ? Math.min(Math.max(n, 1), 200) : 50;
+}
 
 /** Status que um agendamento pode ter (o mesmo que o painel mostra). */
 const STATUS_AGENDAMENTO = ["booked", "confirmed", "in_progress", "completed", "cancelled", "no_show"] as const;
@@ -362,7 +368,7 @@ const listAppointments = createRoute({
 app.openapi(listAppointments, async (c) => {
   const q = c.req.valid("query");
   const page = parseInt(q.page || "1", 10);
-  const limit = parseInt(q.limit || "50", 10);
+  const limit = limiteDaPagina(q.limit);
   const offset = (page - 1) * limit;
 
   let where = "WHERE a.tenant_id = ?";
@@ -756,12 +762,16 @@ const deleteAppointment = createRoute({
   method: "delete",
   path: "/api/appointments/{id}",
   request: { params: IdParam },
-  responses: { 200: { description: "Deleted", content: { "application/json": { schema: OkSchema } } } },
+  responses: {
+    200: { description: "Deleted", content: { "application/json": { schema: OkSchema } } },
+    404: { description: "Not found", content: { "application/json": { schema: ErrorSchema } } },
+  },
 });
 
 app.openapi(deleteAppointment, async (c) => {
   const { id } = c.req.valid("param");
-  await run("DELETE FROM appointments WHERE id = ? AND tenant_id = ?", [id, tenantId(c)]);
+  const res = await run("DELETE FROM appointments WHERE id = ? AND tenant_id = ?", [id, tenantId(c)]);
+  if (!res.changes) return c.json({ error: "Não encontrado" }, 404);
   return c.json({ ok: true }, 200);
 });
 
@@ -826,7 +836,7 @@ const listClients = createRoute({
 app.openapi(listClients, async (c) => {
   const q = c.req.valid("query");
   const page = parseInt(q.page || "1", 10);
-  const limit = parseInt(q.limit || "50", 10);
+  const limit = limiteDaPagina(q.limit);
   const offset = (page - 1) * limit;
   const tenant = tenantId(c);
   const search = (q.search ?? "").trim();
@@ -1312,7 +1322,7 @@ const listProducts = createRoute({
 app.openapi(listProducts, async (c) => {
   const q = c.req.valid("query");
   const page = parseInt(q.page || "1", 10);
-  const limit = parseInt(q.limit || "50", 10);
+  const limit = limiteDaPagina(q.limit);
   const offset = (page - 1) * limit;
 
   let where = "WHERE p.tenant_id = ?";

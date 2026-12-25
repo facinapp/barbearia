@@ -366,3 +366,22 @@ test("migração 006: barbearia com owner_auth e sem linha em tenants ganha a li
   assert.equal(row.conta_id, "navalha-antiga");
   assert.equal((await call("GET", "/api/public/loja", undefined, { "x-facin-tenant": "navalha-antiga" })).status, 200);
 });
+
+// ── Baixos: B6 (página com teto) e B7 (apagar o que não existe) ────
+
+test("B6/B7: lista com limit gigante devolve no máximo 200; apagar agendamento alheio é 404", async (t) => {
+  const { db, call } = await setup(t);
+  const a = await criarBarbearia(call, "Barbearia Pagina");
+  const b = await criarBarbearia(call, "Barbearia Alheia");
+  const ins = db.prepare("INSERT INTO clients (tenant_id, name, phone) VALUES (?, ?, '11911112222')");
+  for (let i = 0; i < 205; i++) ins.run(a.tenant, `Cliente ${i}`);
+  const lista = await call("GET", "/api/clients?limit=100000", undefined, a.auth);
+  assert.equal(lista.status, 200);
+  assert.equal(lista.body.clients.length, 200);
+  const cliente = db.prepare("INSERT INTO clients (tenant_id, name, phone) VALUES (?, 'B', '11933334444')").run(b.tenant);
+  const apt = db.prepare(
+    "INSERT INTO appointments (tenant_id, identifier, client_id, scheduled_date, start_time, end_time) VALUES (?, 'APT-B7', ?, '2027-01-15', '10:00', '10:30')",
+  ).run(b.tenant, Number(cliente.lastInsertRowid));
+  assert.equal((await call("DELETE", `/api/appointments/${Number(apt.lastInsertRowid)}`, undefined, a.auth)).status, 404);
+  assert.ok(db.prepare("SELECT id FROM appointments WHERE id = ?").get(Number(apt.lastInsertRowid)));
+});
