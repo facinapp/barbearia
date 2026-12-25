@@ -81,8 +81,11 @@ export async function estadoDoPlano(tenant: string, now: Date = new Date()): Pro
     const decisao = await cobrancaAtual().podeUsar(await contaDoTenant(tenant), METRICA_THELINKPAYS, uso);
     if (decisao) {
       pagoNaCobranca = decisao.pago;
-      // Sem limite informado mas recusado: trata como teto atingido agora.
-      teto = decisao.limite ?? (decisao.permitido ? null : uso);
+      // Sem limite numérico (thelinkpays fora do ar sem resposta anterior, ou
+      // `agendamentos_mes` não cadastrado no Studio): vale o teto local do
+      // grátis, como no main. Grátis nunca fica sem teto. Recusado sem
+      // limite: trata como teto atingido agora.
+      teto = decisao.limite ?? (decisao.permitido ? TETO_GRATIS_MES : uso);
     }
   }
   if (pagoNaCobranca) {

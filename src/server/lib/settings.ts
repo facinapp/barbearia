@@ -119,8 +119,10 @@ export async function getSettings(tenant: string): Promise<Settings> {
     sinal_valor: number; clube_nome: string; clube_preco: number;
     clube_cortes_mes: number; clube_ativo: number;
     pix_chave: string; pix_nome: string; pix_cidade: string;
-  }>("SELECT nome, whatsapp, endereco, antecedencia_minima_min, intervalo_min, horarios, lembrete_janelas, retorno_dias, sinal_tipo, sinal_valor, clube_nome, clube_preco, clube_cortes_mes, clube_ativo, pix_chave, pix_nome, pix_cidade FROM configuracoes WHERE tenant_id = ?", [tenant])
-    .catch(() => null);
+  }>("SELECT nome, whatsapp, endereco, antecedencia_minima_min, intervalo_min, horarios, lembrete_janelas, retorno_dias, sinal_tipo, sinal_valor, clube_nome, clube_preco, clube_cortes_mes, clube_ativo, pix_chave, pix_nome, pix_cidade FROM configuracoes WHERE tenant_id = ?", [tenant]);
+  // Sem `.catch`: com o banco sem a migração 006 (colunas pix_*) a consulta
+  // falha e o pedido dá erro. Antes caía nas configurações padrão em
+  // silêncio, e a vitrine mostrava nome, WhatsApp e horário errados.
   if (!row) return defaultSettings();
   const parsed = parseHorarios(safeJson(row.horarios));
   const janelas = parseLembreteJanelas(safeJson(row.lembrete_janelas));

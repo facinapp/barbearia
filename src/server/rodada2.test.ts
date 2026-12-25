@@ -220,3 +220,23 @@ test("M5: status inventado é recusado; só 'completed' conclui e conta no plano
   const uso = db.prepare("SELECT COUNT(*) AS n FROM uso_mensal WHERE tenant_id = ?").get(a.tenant) as { n: number };
   assert.equal(uso.n, 1);
 });
+
+// ── A3: banco sem a migração falha alto ───────────────────────────
+
+test("A3: sem as colunas pix_* (migração 006 não aplicada) a vitrine dá erro, não mostra configurações padrão", async (t) => {
+  // schema.sql atual menos o que a 006 acrescenta em configuracoes.
+  const schema = readFileSync(new URL("./schema.sql", import.meta.url), "utf8");
+  const { db, call } = await setup(t, {}, schema);
+  db.exec("ALTER TABLE configuracoes DROP COLUMN pix_chave; ALTER TABLE configuracoes DROP COLUMN pix_nome; ALTER TABLE configuracoes DROP COLUMN pix_cidade;");
+  db.prepare("INSERT INTO tenants (tenant_id, nome, whatsapp, conta_id) VALUES ('navalha', 'Navalha', '11999990000', 'navalha')").run();
+  db.prepare("INSERT INTO configuracoes (tenant_id, nome, whatsapp) VALUES ('navalha', 'Navalha', '11999990000')").run();
+  const original = console.error;
+  console.error = () => {};
+  try {
+    const r = await call("GET", "/api/public/loja", undefined, { "x-facin-tenant": "navalha" });
+    assert.notEqual(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.status, 500);
+  } finally {
+    console.error = original;
+  }
+});

@@ -186,7 +186,7 @@ test("thelinkpays: upgrade devolve o link e a volta atualiza o plano para pago",
   assert.equal((await call("POST", "/api/plano/upgrade", undefined, { "x-facin-tenant": tenant, authorization: "" })).status, 401);
 });
 
-test("thelinkpays fora do ar: sem resposta anterior libera; com resposta anterior reaproveita", async (t) => {
+test("thelinkpays fora do ar: sem resposta anterior fica no grátis local (teto 60); com resposta anterior reaproveita", async (t) => {
   const { db, call } = await setup(t);
   const { tenant, auth } = await criarBarbearia(call);
   fake().falhar = true;
@@ -195,8 +195,9 @@ test("thelinkpays fora do ar: sem resposta anterior libera; com resposta anterio
   console.error = (...args: unknown[]) => { erros.push(args); };
   try {
     const livre = await call("GET", "/api/plano", undefined, auth);
+    assert.equal(livre.body.plano.plano, "gratis");
     assert.equal(livre.body.plano.pode_criar_agendamento, true);
-    assert.equal(livre.body.plano.teto, null);
+    assert.equal(livre.body.plano.teto, 60);
     assert.ok(erros.length > 0, "o erro precisa ser registrado");
 
     fake().falhar = false;
@@ -209,6 +210,32 @@ test("thelinkpays fora do ar: sem resposta anterior libera; com resposta anterio
   } finally {
     console.error = original;
   }
+});
+
+test("thelinkpays: fora do ar e sem resposta anterior, a barbearia fica no grátis local", async (t) => {
+  // Portado do main (#6): sem resposta, nunca vira grátis sem teto.
+  const { call } = await setup(t);
+  const { auth } = await criarBarbearia(call);
+  fake().falhar = true;
+  const original = console.error;
+  console.error = () => {};
+  try {
+    const r = await call("GET", "/api/plano", undefined, auth);
+    assert.equal(r.status, 200);
+    assert.equal(r.body.plano.plano, "gratis");
+    assert.equal(r.body.plano.teto, 60);
+  } finally {
+    console.error = original;
+  }
+});
+
+test("thelinkpays: plano grátis sem agendamentos_mes no Studio usa o teto local", async (t) => {
+  const { call } = await setup(t);
+  const { auth } = await criarBarbearia(call);
+  fake().limits = {};
+  const r = await call("GET", "/api/plano", undefined, auth);
+  assert.equal(r.body.plano.plano, "gratis");
+  assert.equal(r.body.plano.teto, 60);
 });
 
 test("thelinkpays: trocar o slug não troca a conta; quem pega o slug antigo ganha outra conta", async (t) => {
