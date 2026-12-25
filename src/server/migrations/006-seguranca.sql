@@ -14,6 +14,10 @@
 --    a linha (conta_id = tenant_id, a mesma conta que o main usa). Sem ela,
 --    as rotas abertas respondem 404 e o endereço podia ser tomado.
 --    Rodar DEPOIS da 005 (precisa de conta_id) e do ALTER de slug_trocado_em.
+--  - Endereços antigos (`slugs_antigos`): depois de uma troca, o slug de
+--    antes fica reservado para sempre (rodada 3). Última instrução do
+--    arquivo: conferir com
+--    SELECT name FROM sqlite_master WHERE name = 'slugs_antigos'.
 --  - conta_id dos tenants novos passa a ser aleatório (feito no código;
 --    os existentes continuam com o valor atual, que nenhum tenant novo
 --    consegue mais repetir).
