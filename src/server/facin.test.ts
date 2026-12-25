@@ -171,7 +171,7 @@ test("tenant: linha de outro tenant não vaza na lista, no calendário nem na di
   ).run();
   const list = await call("GET", "/api/appointments?date=2027-01-15");
   assert.equal(list.body.appointments.some((a: { identifier: string }) => a.identifier === "APT-999"), false);
-  assert.equal(list.body.appointments.some((a: { identifier: string }) => a.identifier === "APT-1"), true);
+  assert.equal(list.body.appointments.some((a: { identifier: string }) => a.identifier.startsWith("APT-1-")), true);
   const cal = await call("GET", "/api/calendar?start=2027-01-15&end=2027-01-15");
   assert.equal(cal.body.appointments.some((a: { identifier: string }) => a.identifier === "APT-999"), false);
   const disp = await call("GET", "/api/public/disponibilidade?data=2027-01-15&profissional_id=1&servico_id=1");

@@ -246,10 +246,10 @@ test("thelinkpays: trocar o slug não troca a conta; quem pega o slug antigo gan
   assert.equal(troca.status, 200, JSON.stringify(troca.body));
   await call("GET", "/api/plano", undefined, { Authorization: `Bearer ${troca.body.token}`, "x-facin-tenant": "navalha-nova" });
   assert.equal(fake().chamadas.at(-1)!.account, conta);
-  // Outra barbearia com o mesmo nome fica com o slug antigo, mas nunca com a
-  // conta (nem o plano pago) da primeira.
+  // Outra barbearia com o mesmo nome não fica com o slug antigo (reservado
+  // para sempre, rodada 3) e nunca com a conta (nem o plano pago) da primeira.
   const segunda = await criarBarbearia(call);
-  assert.equal(segunda.tenant, tenant);
+  assert.notEqual(segunda.tenant, tenant);
   assert.notEqual(contaDe(db, segunda.tenant), conta);
 });
 

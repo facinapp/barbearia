@@ -18,7 +18,9 @@ before(async () => {
   bundle = `data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString("base64")}`;
 });
 
-async function setup(t: { after: (fn: () => void) => void }, extraEnv: Record<string, string> = {}) {
+const SUPORTE = "segredo-do-suporte-fase3";
+
+async function setup(t: { after: (fn: () => void) => void }, extraEnv: Record<string, string> = { FACIN_SUPORTE_TOKEN: SUPORTE }) {
   const { default: app } = await import(`${bundle}#${scenario++}`);
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());
@@ -101,9 +103,10 @@ test("fila: marcar confirmação como enviada confirma o agendamento; cancelar c
   // Cancelar o agendamento cancela os lembretes pendentes.
   const criado2 = await call("POST", "/api/public/agendamentos", BOOK({ horario: "11:00", telefone: "(11) 98888-1111", nome: "Outro" }));
   assert.equal(criado2.status, 201);
-  assert.equal((await call("POST", "/api/public/agendamentos/APT-2/cancelar", { telefone: "(11) 98888-1111" })).status, 200);
+  const cod2: string = criado2.body.appointment.identifier;
+  assert.equal((await call("POST", `/api/public/agendamentos/${cod2}/cancelar`, { telefone: "(11) 98888-1111" })).status, 200);
   const fila2 = await call("GET", "/api/lembretes");
-  assert.equal(fila2.body.lembretes.filter((f: { identifier: string }) => f.identifier === "APT-2").length, 0);
+  assert.equal(fila2.body.lembretes.filter((f: { identifier: string }) => f.identifier === cod2).length, 0);
 });
 
 test("fila: opt-out não gera linha nenhuma; janela configurável muda a fila", async (t) => {
@@ -370,9 +373,9 @@ test("auth: config diz o que está ligado; Google desligado sem Client ID; PIN d
   assert.equal(cfg.body.email_enabled, true);
   assert.equal((await call("POST", "/api/auth/google", { id_token: "qualquer" })).status, 503);
   // PIN do piloto: setup + login seguem funcionando.
-  const setupPin = await call("POST", "/api/owner/setup", { pin: "1234", confirmar_pin: "1234" });
+  const setupPin = await call("POST", "/api/owner/setup", { pin: "123456", confirmar_pin: "123456" }, { "x-facin-suporte": SUPORTE });
   assert.equal(setupPin.status, 201);
-  const login = await call("POST", "/api/owner/login", { pin: "1234" });
+  const login = await call("POST", "/api/owner/login", { pin: "123456" });
   assert.equal(login.status, 200);
   const status = await call("GET", "/api/owner/status");
   assert.equal(status.body.pin, true);

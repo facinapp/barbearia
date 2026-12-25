@@ -15,7 +15,7 @@
 import { get, run } from "../db.js";
 // Criptografia pura vive no núcleo comum (core/cripto.ts, sem import de
 // banco) e é re-exportada aqui para as rotas continuarem importando de auth.js.
-export { isValidPin, hashPin, verifyPin, hashLegado, generateJwtSecret, signOwnerToken, verifyOwnerToken } from "../core/cripto.js";
+export { isValidPin, isValidPinNovo, hashPin, verifyPin, hashLegado, generateJwtSecret, signOwnerToken, verifyOwnerToken } from "../core/cripto.js";
 import { hashPin, verifyPin, hashLegado, generateJwtSecret, verifyOwnerToken } from "../core/cripto.js";
 import { DEFAULT_TENANT } from "./tenancy.js";
 
@@ -35,15 +35,14 @@ export async function getOwnerAuth(tenant: string): Promise<OwnerAuthRow | null>
 }
 
 /**
- * Primeiro PIN do tenant piloto (`default`), só numa instalação nova, quando
- * ainda não existe nenhuma linha em `owner_auth`. Barbearias de verdade nascem
- * em /comecar já com a linha criada, então nunca passam por aqui, e um slug
- * que ainda não existe não pode ser "reservado" criando um PIN para ele.
+ * O setup (com o segredo do suporte) só cria o PIN do tenant piloto
+ * (`default`). Barbearias de verdade nascem em /comecar já com a linha
+ * criada, e um slug que ainda não existe não pode ser "reservado" criando um
+ * PIN para ele. Se o piloto já tem linha, `createOwnerAuth` recusa (409):
+ * nunca regrava um PIN existente.
  */
 export async function podeCriarPrimeiroPin(tenant: string): Promise<boolean> {
-  if (tenant !== DEFAULT_TENANT) return false;
-  const any = await get<{ count: number }>("SELECT COUNT(*) as count FROM owner_auth").catch(() => null);
-  return (any?.count ?? 0) === 0;
+  return tenant === DEFAULT_TENANT;
 }
 
 /** Cria a credencial do dono no D1. Retorna null se já existir uma. */

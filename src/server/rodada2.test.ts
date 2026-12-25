@@ -19,7 +19,9 @@ before(async () => {
   bundle = `data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString("base64")}`;
 });
 
-async function setup(t: { after: (fn: () => void) => void }, extraEnv: Record<string, unknown> = {}, schema?: string) {
+const SUPORTE = "segredo-do-suporte-r2";
+
+async function setup(t: { after: (fn: () => void) => void }, extraEnv: Record<string, unknown> = { FACIN_SUPORTE_TOKEN: SUPORTE }, schema?: string) {
   const { default: app } = await import(`${bundle}#${scenario++}`);
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());
@@ -129,14 +131,15 @@ test("M2: agendar pela rota aberta tem limite por IP e barbearia (LIMITE_PUBLICO
   const data = diaUtil(4);
   const h = { "x-facin-tenant": a.tenant, "cf-connecting-ip": "192.0.2.20" };
   const status: number[] = [];
-  for (let i = 0; i < 12; i++) {
-    const hora = String(9 + Math.floor(i / 2)).padStart(2, "0") + (i % 2 ? ":30" : ":00");
+  // LIMITE_PUBLICO: 30 por hora. 4 profissionais, um horário por hora (9h às 16h).
+  for (let i = 0; i < 32; i++) {
+    const hora = String(9 + Math.floor(i / 4)).padStart(2, "0") + ":00";
     const r = await call("POST", "/api/public/agendamentos", {
       servico_ids: [servico], profissional_id: 0, data, horario: hora, nome: `Falso ${i}`, telefone: `(11) 9${String(70000000 + i)}`,
     }, h);
     status.push(r.status);
   }
-  assert.equal(status.filter((s) => s === 201).length, 10, status.join(","));
+  assert.equal(status.filter((s) => s === 201).length, 30, status.join(","));
   assert.equal(status.at(-1), 429);
   // Outro IP continua agendando (sem teto por barbearia).
   const outro = await call("POST", "/api/public/agendamentos", {
@@ -156,12 +159,13 @@ test("M2: buscar, cancelar e remarcar por código têm limite por IP (LIMITE_CON
   assert.equal(criado.status, 201);
   const h = { "x-facin-tenant": a.tenant, "cf-connecting-ip": "192.0.2.31" };
   const status: number[] = [];
-  for (let i = 0; i < 11; i++) {
-    const r = await call("POST", "/api/public/meus-agendamentos", { telefone: "(11) 95555-4444", codigo: `APT-${900 + i}` }, h);
+  // LIMITE_CONSULTA: 20 em 15 min, por IP e barbearia.
+  for (let i = 0; i < 21; i++) {
+    const r = await call("POST", "/api/public/meus-agendamentos", { telefone: "(11) 95555-4444", codigo: `APT-${900 + i}-ABCDEF` }, h);
     status.push(r.status);
   }
-  assert.deepEqual(status.slice(0, 10), Array(10).fill(404));
-  assert.equal(status[10], 429);
+  assert.deepEqual(status.slice(0, 20), Array(20).fill(404));
+  assert.equal(status[20], 429);
   // Bloqueado, nem o código certo cancela nem remarca deste IP.
   const codigo = criado.body.appointment.identifier;
   assert.equal((await call("POST", `/api/public/agendamentos/${codigo}/cancelar`, { telefone: "(11) 95555-4444" }, h)).status, 429);
@@ -245,14 +249,14 @@ test("A3: sem as colunas pix_* (migração 006 não aplicada) a vitrine dá erro
 
 test("limite: 30 PINs errados em paralelo passam no máximo 5 da porta", async (t) => {
   const { call } = await setup(t);
-  const setupPin = await call("POST", "/api/owner/setup", { pin: "4821" });
+  const setupPin = await call("POST", "/api/owner/setup", { pin: "482193" }, { "x-facin-suporte": SUPORTE });
   assert.equal(setupPin.status, 201, JSON.stringify(setupPin.body));
   const respostas = await Promise.all(Array.from({ length: 30 }, (_, i) =>
-    call("POST", "/api/owner/login", { pin: String(1000 + i) }, { "cf-connecting-ip": `198.18.0.${i + 1}` })));
+    call("POST", "/api/owner/login", { pin: String(100000 + i) }, { "cf-connecting-ip": `198.18.0.${i + 1}` })));
   const passaram = respostas.filter((r) => r.status !== 429);
   assert.ok(passaram.length <= 5, `passaram ${passaram.length}`);
   // Bloqueado, nem o PIN certo entra.
-  assert.equal((await call("POST", "/api/owner/login", { pin: "4821" }, { "cf-connecting-ip": "198.18.1.1" })).status, 429);
+  assert.equal((await call("POST", "/api/owner/login", { pin: "482193" }, { "cf-connecting-ip": "198.18.1.1" })).status, 429);
 });
 
 test("limite: 30 senhas erradas em paralelo passam no máximo 5 da porta", async (t) => {
@@ -299,12 +303,17 @@ test("Google: e-mail com conta de senha não entra nem liga (409); conta ligada 
   assert.equal(r.body.token, undefined);
   const linha = db.prepare("SELECT google_sub FROM tenant_contas WHERE email = 'vitima@exemplo.com'").get() as { google_sub: string };
   assert.equal(linha.google_sub, "");
-  // Cadastro pelo Google e entrada depois, mesmo com o e-mail trocado no Google.
+  // Cadastro pelo Google e entrada depois pelo mesmo Google (sub e e-mail).
   const cad = await call("POST", "/api/auth/google/cadastro", { id_token: "nova", nome_barbearia: "Barbearia Google" }, { "cf-connecting-ip": "198.18.4.2" });
   assert.equal(cad.status, 201, JSON.stringify(cad.body));
-  const entra = await call("POST", "/api/auth/google", { id_token: "trocou" });
+  const entra = await call("POST", "/api/auth/google", { id_token: "nova" });
   assert.equal(entra.status, 200);
   assert.equal(entra.body.tenant, cad.body.tenant);
+  // Mesmo sub com outro e-mail (rodada 3): não entra.
+  const trocou = await call("POST", "/api/auth/google", { id_token: "trocou" });
+  assert.equal(trocou.status, 409);
+  assert.equal(trocou.body.codigo, "email_diferente");
+  assert.equal(trocou.body.token, undefined);
 });
 
 // ── Endereço em uso: qualquer tabela conta ────────────────────────

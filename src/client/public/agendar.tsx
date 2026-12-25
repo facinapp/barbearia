@@ -8,7 +8,7 @@
  * Sucesso: resumo + "Receber lembrete no WhatsApp" + "Copiar Pix".
  *
  * "Meus horários": o cliente busca o agendamento pelo WhatsApp + código
- * (APT-N) e pode cancelar ou remarcar sozinho, dentro das regras da loja
+ * (APT-N-XXXXXX) e pode cancelar ou remarcar sozinho, dentro das regras da loja
  * (expediente, antecedência mínima).
  */
 import { useEffect, useMemo, useState } from "preact/hooks";
@@ -227,7 +227,7 @@ export function Agendar() {
 
   async function buscarMeu() {
     if (!isValidPhoneBR(lookupPhone) || lookupCodigo.trim().length < 3) {
-      setError("Informe o WhatsApp e o código do agendamento (ex.: APT-1).");
+      setError("Informe o WhatsApp e o código do agendamento (ex.: APT-12-K7Q2MX).");
       return;
     }
     setMeuLoading(true);
@@ -655,7 +655,7 @@ export function Agendar() {
               id="meu-codigo"
               value={lookupCodigo}
               onInput={(e) => setLookupCodigo((e.target as HTMLInputElement).value.toUpperCase())}
-              placeholder="Ex.: APT-1"
+              placeholder="Ex.: APT-12-K7Q2MX"
               autoComplete="off"
               className="mb-4 min-h-12 w-full rounded-2xl border border-stone-200 bg-white px-4 text-base shadow-sm outline-none focus:ring-2 focus:ring-emerald-600"
             />

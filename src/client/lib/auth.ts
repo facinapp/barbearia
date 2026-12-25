@@ -29,6 +29,12 @@ export async function ownerSetup(pin: string): Promise<void> {
   setOwnerToken(data.token);
 }
 
+/** Cria ou troca o PIN (6 a 8 dígitos) com o PIN atual ou a senha da conta. Guarda o token novo. */
+export async function ownerTrocarPin(dados: { pin_novo: string; pin_atual?: string; senha?: string }): Promise<void> {
+  const data = await api<{ token: string }>("POST", "/api/owner/pin", dados);
+  setOwnerToken(data.token);
+}
+
 export async function ownerMe(): Promise<boolean> {
   try {
     const data = await api<{ ok: boolean }>("GET", "/api/owner/me");

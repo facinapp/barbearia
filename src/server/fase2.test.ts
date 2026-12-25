@@ -19,7 +19,11 @@ before(async () => {
   bundle = `data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString("base64")}`;
 });
 
-async function setup(t: { after: (fn: () => void) => void }, extraEnv: Record<string, string> = {}) {
+// O PIN do piloto só é criado pelo suporte (header x-facin-suporte).
+const SUPORTE = "segredo-do-suporte-fase2";
+const COM_SUPORTE = { "x-facin-suporte": SUPORTE };
+
+async function setup(t: { after: (fn: () => void) => void }, extraEnv: Record<string, string> = { FACIN_SUPORTE_TOKEN: SUPORTE }) {
   const { default: app } = await import(`${bundle}#${scenario++}`);
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());
@@ -45,8 +49,8 @@ async function setup(t: { after: (fn: () => void) => void }, extraEnv: Record<st
 }
 
 /** Cria o PIN no D1 e devolve o header de autorização do dono. */
-async function setupPin(call: Awaited<ReturnType<typeof setup>>["call"], pin = "1234") {
-  const res = await call("POST", "/api/owner/setup", { pin, confirmar_pin: pin });
+async function setupPin(call: Awaited<ReturnType<typeof setup>>["call"], pin = "123456") {
+  const res = await call("POST", "/api/owner/setup", { pin, confirmar_pin: pin }, COM_SUPORTE);
   assert.equal(res.status, 201, `setup do PIN: ${JSON.stringify(res.body)}`);
   return { Authorization: `Bearer ${res.body.token}` };
 }
@@ -76,23 +80,33 @@ test("auth: sem PIN, status diz que não há login e o painel fica fechado (sem 
   assert.equal((await call("GET", "/api/clients", undefined, { authorization: "" })).status, 401);
 });
 
-test("auth: setup só cria o primeiro PIN do piloto; slug que não existe não é reservado", async (t) => {
+test("auth: setup só cria o PIN do piloto, só com o segredo do suporte; slug que não existe não é reservado", async (t) => {
   const { call } = await setup(t);
-  // Slug que ainda não existe: ninguém cria um PIN para ele.
-  assert.equal((await call("POST", "/api/owner/setup?tenant=loja-futura", { pin: "1234" })).status, 404);
-  assert.equal((await call("POST", "/api/owner/setup", { pin: "1234" }, { "x-facin-tenant": "loja-futura" })).status, 404);
-  // Depois que existe algum dono no banco, o piloto também não é mais criável por aqui.
-  assert.equal((await call("POST", "/api/owner/setup", { pin: "1234" })).status, 201);
-  assert.equal((await call("POST", "/api/owner/setup?tenant=outra", { pin: "1234" })).status, 404);
+  // Sem o segredo (ou com o errado), nem o piloto: 404, mesmo num banco sem nenhum dono.
+  assert.equal((await call("POST", "/api/owner/setup", { pin: "123456" })).status, 404);
+  assert.equal((await call("POST", "/api/owner/setup", { pin: "123456" }, { "x-facin-suporte": "errado" })).status, 404);
+  // Slug que ainda não existe: nem o suporte cria um PIN para ele.
+  assert.equal((await call("POST", "/api/owner/setup?tenant=loja-futura", { pin: "123456" }, COM_SUPORTE)).status, 404);
+  assert.equal((await call("POST", "/api/owner/setup", { pin: "123456" }, { "x-facin-tenant": "loja-futura", ...COM_SUPORTE })).status, 404);
+  // PIN novo precisa de 6 a 8 dígitos.
+  assert.equal((await call("POST", "/api/owner/setup", { pin: "1234" }, COM_SUPORTE)).status, 400);
+  assert.equal((await call("POST", "/api/owner/setup", { pin: "123456" }, COM_SUPORTE)).status, 201);
+  assert.equal((await call("POST", "/api/owner/setup?tenant=outra", { pin: "123456" }, COM_SUPORTE)).status, 404);
+});
+
+test("auth: sem FACIN_SUPORTE_TOKEN configurado, o setup não existe (404)", async (t) => {
+  const { call } = await setup(t, {});
+  assert.equal((await call("POST", "/api/owner/setup", { pin: "123456" })).status, 404);
+  assert.equal((await call("POST", "/api/owner/setup", { pin: "123456" }, { "x-facin-suporte": "" })).status, 404);
 });
 
 test("auth: PIN errado 5 vezes bloqueia o login, mesmo com o PIN certo depois", async (t) => {
   const { call } = await setup(t);
-  assert.equal((await call("POST", "/api/owner/setup", { pin: "1234" })).status, 201);
+  assert.equal((await call("POST", "/api/owner/setup", { pin: "123456" }, COM_SUPORTE)).status, 201);
   for (let i = 0; i < 5; i++) {
-    assert.equal((await call("POST", "/api/owner/login", { pin: "0000" })).status, 401);
+    assert.equal((await call("POST", "/api/owner/login", { pin: "000000" })).status, 401);
   }
-  const bloqueado = await call("POST", "/api/owner/login", { pin: "1234" });
+  const bloqueado = await call("POST", "/api/owner/login", { pin: "123456" });
   assert.equal(bloqueado.status, 429);
   assert.match(bloqueado.body.error, /Muitas tentativas/);
 });
@@ -102,7 +116,7 @@ test("auth: criar PIN bloqueia o painel sem token; token abre; PIN errado dá 40
   const statusAntes = await call("GET", "/api/owner/status");
   assert.equal(statusAntes.body.configurado, false);
 
-  const setupRes = await call("POST", "/api/owner/setup", { pin: "1234", confirmar_pin: "1234" });
+  const setupRes = await call("POST", "/api/owner/setup", { pin: "123456", confirmar_pin: "123456" }, COM_SUPORTE);
   assert.equal(setupRes.status, 201);
   assert.ok(typeof setupRes.body.token === "string" && setupRes.body.token.length > 20);
 
@@ -111,9 +125,9 @@ test("auth: criar PIN bloqueia o painel sem token; token abre; PIN errado dá 40
   assert.equal(statusDepois.body.fonte, "d1");
 
   // Segundo setup é recusado — o PIN só é criado uma vez.
-  assert.equal((await call("POST", "/api/owner/setup", { pin: "9999" })).status, 409);
-  // PIN curto é recusado.
-  assert.equal((await call("POST", "/api/owner/setup", { pin: "12" })).status, 409);
+  assert.equal((await call("POST", "/api/owner/setup", { pin: "999999" }, COM_SUPORTE)).status, 409);
+  // PIN curto também (o piloto já tem PIN).
+  assert.equal((await call("POST", "/api/owner/setup", { pin: "12" }, COM_SUPORTE)).status, 409);
 
   // Sem token, tudo do dono é 401 — leitura e escrita.
   const anon = { authorization: "" };
@@ -126,8 +140,8 @@ test("auth: criar PIN bloqueia o painel sem token; token abre; PIN errado dá 40
   assert.equal((await call("GET", "/api/public/loja")).status, 200);
 
   // PIN errado não entra; PIN certo entra.
-  assert.equal((await call("POST", "/api/owner/login", { pin: "9999" })).status, 401);
-  const login = await call("POST", "/api/owner/login", { pin: "1234" });
+  assert.equal((await call("POST", "/api/owner/login", { pin: "999999" })).status, 401);
+  const login = await call("POST", "/api/owner/login", { pin: "123456" });
   assert.equal(login.status, 200);
   const auth = { Authorization: `Bearer ${login.body.token}` };
   assert.equal((await call("GET", "/api/clients", undefined, auth)).status, 200);
@@ -151,10 +165,10 @@ test("auth: PIN no ambiente não vale mais (seria o mesmo PIN para todas as barb
 
 test("auth: PIN é guardado como hash, nunca em texto claro", async (t) => {
   const { db, call } = await setup(t);
-  await setupPin(call, "1234");
+  await setupPin(call, "123456");
   const row = db.prepare("SELECT pin_hash, jwt_secret FROM owner_auth WHERE tenant_id = 'default'").get() as { pin_hash: string; jwt_secret: string };
   assert.ok(row);
-  assert.ok(!row.pin_hash.includes("1234"), "o hash não pode conter o PIN");
+  assert.ok(!row.pin_hash.includes("123456"), "o hash não pode conter o PIN");
   assert.ok(row.pin_hash.startsWith("pbkdf2$100000$"), "formato pbkdf2$iterações$sal$hash");
   assert.ok(row.jwt_secret.length >= 32, "segredo gerado pelo servidor");
 });
@@ -280,33 +294,35 @@ test("meus horários: buscar pelo WhatsApp + código, cancelar e remarcar", asyn
   const { call } = await setup(t);
   const criado = await call("POST", "/api/public/agendamentos", BOOK());
   assert.equal(criado.status, 201);
-  assert.equal(criado.body.appointment.identifier, "APT-1");
+  const cod1: string = criado.body.appointment.identifier;
+  assert.match(cod1, /^APT-1-[2-9A-HJ-NP-Z]{6}$/);
 
   // Telefone errado não encontra; certo encontra com os serviços.
-  assert.equal((await call("POST", "/api/public/meus-agendamentos", { telefone: "(11) 98888-0000", codigo: "APT-1" })).status, 404);
-  const achado = await call("POST", "/api/public/meus-agendamentos", { telefone: "(11) 99999-9999", codigo: "apt-1" });
+  assert.equal((await call("POST", "/api/public/meus-agendamentos", { telefone: "(11) 98888-0000", codigo: cod1 })).status, 404);
+  const achado = await call("POST", "/api/public/meus-agendamentos", { telefone: "(11) 99999-9999", codigo: cod1.toLowerCase() });
   assert.equal(achado.status, 200);
   assert.equal(achado.body.appointment.servicos.length, 1);
   assert.equal(achado.body.appointment.staff_name, "Carlos");
 
   // Cancelar e confirmar que cancelou; cancelar de novo dá 400.
-  assert.equal((await call("POST", "/api/public/agendamentos/APT-1/cancelar", { telefone: "(11) 99999-9999" })).status, 200);
-  const depois = await call("POST", "/api/public/meus-agendamentos", { telefone: "(11) 99999-9999", codigo: "APT-1" });
+  assert.equal((await call("POST", `/api/public/agendamentos/${cod1}/cancelar`, { telefone: "(11) 99999-9999" })).status, 200);
+  const depois = await call("POST", "/api/public/meus-agendamentos", { telefone: "(11) 99999-9999", codigo: cod1 });
   assert.equal(depois.body.appointment.status, "cancelled");
-  assert.equal((await call("POST", "/api/public/agendamentos/APT-1/cancelar", { telefone: "(11) 99999-9999" })).status, 400);
+  assert.equal((await call("POST", `/api/public/agendamentos/${cod1}/cancelar`, { telefone: "(11) 99999-9999" })).status, 400);
   // Cancelado não remarca.
-  assert.equal((await call("POST", "/api/public/agendamentos/APT-1/remarcar", { telefone: "(11) 99999-9999", data: "2027-01-16", horario: "14:00" })).status, 400);
+  assert.equal((await call("POST", `/api/public/agendamentos/${cod1}/remarcar`, { telefone: "(11) 99999-9999", data: "2027-01-16", horario: "14:00" })).status, 400);
 
   // Novo agendamento remarca para outro dia e mantém o profissional.
   const criado2 = await call("POST", "/api/public/agendamentos", BOOK({ horario: "11:00" }));
-  assert.equal(criado2.body.appointment.identifier, "APT-2");
-  const remarcado = await call("POST", "/api/public/agendamentos/APT-2/remarcar", { telefone: "(11) 99999-9999", data: "2027-01-16", horario: "14:00" });
+  const cod2: string = criado2.body.appointment.identifier;
+  assert.match(cod2, /^APT-2-[2-9A-HJ-NP-Z]{6}$/);
+  const remarcado = await call("POST", `/api/public/agendamentos/${cod2}/remarcar`, { telefone: "(11) 99999-9999", data: "2027-01-16", horario: "14:00" });
   assert.equal(remarcado.status, 200, JSON.stringify(remarcado.body));
   assert.equal(remarcado.body.appointment.scheduled_date, "2027-01-16");
   assert.equal(remarcado.body.appointment.start_time, "14:00");
   assert.equal(remarcado.body.profissional_nome, "Carlos");
   // Remarcar para domingo (fechado) dá 400.
-  assert.equal((await call("POST", "/api/public/agendamentos/APT-2/remarcar", { telefone: "(11) 99999-9999", data: "2027-01-17", horario: "14:00" })).status, 400);
+  assert.equal((await call("POST", `/api/public/agendamentos/${cod2}/remarcar`, { telefone: "(11) 99999-9999", data: "2027-01-17", horario: "14:00" })).status, 400);
 });
 
 // ── 5. Financeiro e comissões ──────────────────────────────────────

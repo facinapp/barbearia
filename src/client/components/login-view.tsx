@@ -1,8 +1,9 @@
 /**
  * Tela de login do dono — e de primeira entrada.
  *
- * Sem PIN configurado: "Criar PIN de acesso" (uma única vez, 4 a 8
- * dígitos). Com PIN: só o login. O PIN nunca sai daqui em texto claro
+ * Sem acesso configurado: avisa que o acesso é criado pelo suporte (o setup
+ * anônimo foi fechado). Com PIN: só o login (PINs antigos de 4 dígitos
+ * continuam entrando; PINs novos têm 6 a 8, trocados em Configurações). O PIN nunca sai daqui em texto claro
  * para outro lugar que não o POST de login/setup, e nunca é guardado.
  */
 import { useState } from "preact/hooks";
@@ -64,7 +65,7 @@ export function LoginView({ status, onSuccess }: { status: OwnerStatus; onSucces
           </h1>
           <p className="mt-1 text-sm text-stone-500">
             {isSetup
-              ? "É a primeira vez aqui: crie um PIN de 4 a 8 dígitos. Só você vai saber. Ele protege o painel, os clientes e o caixa."
+              ? "O acesso desta barbearia ainda não foi criado. Fale com o suporte do facin, ou crie a sua barbearia em /comecar."
               : "Digite o PIN para abrir o painel da barbearia."}
           </p>
         </div>
@@ -75,7 +76,7 @@ export function LoginView({ status, onSuccess }: { status: OwnerStatus; onSucces
           </div>
         )}
 
-        <div className="space-y-4">
+        {!isSetup && <div className="space-y-4">
           <div className="space-y-1.5">
             <Label htmlFor="pin">{isSetup ? "PIN de acesso" : "PIN"}</Label>
             <Input
@@ -109,7 +110,7 @@ export function LoginView({ status, onSuccess }: { status: OwnerStatus; onSucces
           <Button className="min-h-14 w-full text-lg" disabled={saving} onClick={submit}>
             {saving ? "Entrando..." : isSetup ? "Criar PIN e entrar" : "Entrar no painel"}
           </Button>
-        </div>
+        </div>}
 
         <p className="mt-4 text-center text-xs text-stone-500">
           A agenda pública continua aberta para os clientes. O PIN só protege o painel do dono.

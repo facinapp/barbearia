@@ -47,7 +47,7 @@ const PlanoSchema = z.object({
 }).openapi("Plano");
 
 /** Comparação em tempo constante para o segredo do suporte. */
-function segredoConfere(esperado: string, recebido: string): boolean {
+export function segredoConfere(esperado: string, recebido: string): boolean {
   const a = new TextEncoder().encode(esperado);
   const b = new TextEncoder().encode(recebido);
   let diff = a.length ^ b.length;

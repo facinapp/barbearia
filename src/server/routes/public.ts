@@ -12,7 +12,7 @@
  *      agendamento com 1 ou mais serviços; profissional_id null/0 aloca
  *      quem estiver livre no horário.
  * POST /api/public/meus-agendamentos  { telefone, codigo } -> o agendamento
- *      do cliente (buscar pelo WhatsApp + código APT-N)
+ *      do cliente (buscar pelo WhatsApp + código APT-N-XXXXXX)
  * POST /api/public/agendamentos/{codigo}/cancelar   { telefone }
  * POST /api/public/agendamentos/{codigo}/remarcar   { telefone, data,
  *      horario, profissional_id? }
@@ -21,9 +21,18 @@
  *  - Barbearia que não existe (sem linha em `tenants`, fora o piloto
  *    `default`) responde 404 antes de ler plano, chamar o thelinkpays ou
  *    criar qualquer linha.
- *  - Agendar: no máximo 10 por hora por IP e barbearia (LIMITE_PUBLICO).
- *    Buscar, cancelar e remarcar pedem código E telefone, com 10 tentativas
- *    por IP em 15 min (LIMITE_CONSULTA).
+ *  - Agendar: no máximo 30 por hora por IP e barbearia (LIMITE_PUBLICO),
+ *    contados só depois de o pedido passar na validação (erro de formulário
+ *    ou horário ocupado não gastam). Buscar, cancelar e remarcar pedem
+ *    código E telefone, com 20 tentativas por IP e barbearia em 15 min
+ *    (LIMITE_CONSULTA).
+ *  - O código tem sufixo aleatório de 30 bits (`APT-123-K7Q2MX`): saber o
+ *    próprio código não leva ao do vizinho. Código antigo sem sufixo
+ *    (`APT-123`) não vale nas rotas abertas: o cliente fala com a barbearia,
+ *    e o dono continua vendo e mexendo nele no painel.
+ *  - Dois pedidos ao mesmo tempo para o mesmo horário: a gravação é
+ *    condicional (INSERT/UPDATE ... WHERE NOT EXISTS), numa instrução só,
+ *    então só um leva o horário; o outro recebe 409.
  *  - Horário ocupado (409) nunca diz de quem é: o rótulo é fixo.
  *  - Agendar com o telefone de um assinante do clube NÃO usa a cortesia:
  *    quem confere a pessoa e aplica a cortesia é o dono, no painel.
@@ -36,7 +45,7 @@ import { createRoute, z } from "@clawnify/app";
 import { query, get, run } from "../db.js";
 import { findConflicts, toMinutes, type Busy } from "../scheduling.js";
 import { tenantId, DEFAULT_TENANT } from "../lib/tenancy.js";
-import { nextAppointmentIdentifier } from "../lib/identifiers.js";
+import { nextAppointmentIdentifier, codigoPublicoValido } from "../lib/identifiers.js";
 import { buildPixPayload } from "../core/pix.js";
 import { buildWhatsAppLink, confirmMessage } from "../lib/whatsapp.js";
 import { digitsOnly, isValidPhoneBR, formatPhoneBR } from "../../shared/format.ts";
@@ -218,10 +227,40 @@ export async function barbeariaExiste(tenant: string): Promise<boolean> {
   return Boolean(row);
 }
 
-/** Limite das buscas por código + telefone (buscar, cancelar, remarcar). 429 pronto ou null. */
+/** Limite das buscas por código + telefone (buscar, cancelar, remarcar), por barbearia e IP. 429 pronto ou null. */
 async function limiteConsulta(c: any): Promise<Response | null> {
-  const espera = await tentar([[`consulta:${ipDoPedido(c)}`, LIMITE_CONSULTA]]);
+  const espera = await tentar([[`consulta:${tenantId(c)}:${ipDoPedido(c)}`, LIMITE_CONSULTA]]);
   return espera > 0 ? c.json({ error: mensagemBloqueio(espera) }, 429) : null;
+}
+
+const MSG_CODIGO_ANTIGO = "Esse código é do formato antigo e não vale mais aqui. Fale com a barbearia pelo WhatsApp para ver, cancelar ou remarcar.";
+
+/** Código antigo (sem sufixo aleatório): 400 pronto, igual exista ou não (não revela nada). */
+function recusaCodigoAntigo(c: any, codigo: string): Response | null {
+  return codigoPublicoValido(codigo.trim().toUpperCase())
+    ? null
+    : c.json({ error: MSG_CODIGO_ANTIGO, codigo: "codigo_antigo" }, 400);
+}
+
+/**
+ * Horário livre no banco, dentro da própria instrução de gravação: nenhum
+ * agendamento ativo nem bloqueio do profissional se sobrepõe. Usado como
+ * `WHERE NOT EXISTS` no INSERT e no UPDATE, para que dois pedidos ao mesmo
+ * tempo não levem o mesmo horário (a conferência antes da gravação não basta).
+ * Parâmetros: tenant, staff, data, fim, início, id ignorado, tenant, staff, data, fim, início.
+ */
+const HORARIO_LIVRE_SQL = `NOT EXISTS (
+    SELECT 1 FROM appointments o
+    WHERE o.tenant_id = ? AND o.staff_id = ? AND o.scheduled_date = ? AND o.status != 'cancelled'
+      AND o.start_time < ? AND o.end_time > ? AND o.id != ?
+  ) AND NOT EXISTS (
+    SELECT 1 FROM blocked_slots b
+    WHERE b.tenant_id = ? AND b.staff_id = ? AND b.blocked_date = ?
+      AND b.start_time < ? AND b.end_time > ?
+  )`;
+
+function horarioLivreParams(tenant: string, staffId: number, data: string, inicio: string, fim: string, ignorarId = 0): unknown[] {
+  return [tenant, staffId, data, fim, inicio, ignorarId, tenant, staffId, data, fim, inicio];
 }
 
 export function registerPublicRoutes(app: any): void {
@@ -378,13 +417,6 @@ export function registerPublicRoutes(app: any): void {
   app.openapi(book, async (c: any) => {
     const body = c.req.valid("json");
     const tenant = tenantId(c);
-    // Sem teto por barbearia (deixaria qualquer um travar a agenda de outro).
-    const espera = await tentar([[`pub:${tenant}:${ipDoPedido(c)}`, LIMITE_PUBLICO]]);
-    if (espera > 0) return c.json({ error: mensagemBloqueio(espera) }, 429);
-    const plano = await estadoDoPlano(tenant);
-    if (!plano.pode_criar_agendamento) {
-      return c.json({ error: MENSAGENS_PLANO.publicoPausado, codigo: "agenda_pausada" }, 402);
-    }
     const settings = await getSettings(tenant);
     if (!isValidPhoneBR(body.telefone)) {
       return c.json({ error: "Telefone inválido — use DDD + número, ex.: (11) 99999-9999." }, 400);
@@ -441,6 +473,16 @@ export function registerPublicRoutes(app: any): void {
     const staffId = staff.id;
     const staffName = staff.name;
 
+    // Limite por IP e barbearia, contado só agora: o pedido já passou na
+    // validação (formulário, dia, horário livre). Sem teto por barbearia
+    // (deixaria qualquer um travar a agenda de outro).
+    const espera = await tentar([[`pub:${tenant}:${ipDoPedido(c)}`, LIMITE_PUBLICO]]);
+    if (espera > 0) return c.json({ error: mensagemBloqueio(espera) }, 429);
+    const plano = await estadoDoPlano(tenant);
+    if (!plano.pode_criar_agendamento) {
+      return c.json({ error: MENSAGENS_PLANO.publicoPausado, codigo: "agenda_pausada" }, 402);
+    }
+
     // O telefone no banco pode estar formatado "(11) 99999-0001" (seed) ou
     // só dígitos — a busca normaliza os dois lados para não duplicar o cliente.
     let client = await get<{ id: number }>(
@@ -477,12 +519,18 @@ export function registerPublicRoutes(app: any): void {
           txid: `${identifier}SINAL`,
         })
       : null;
+    // Grava só se o horário continua livre (mesma instrução): dois pedidos
+    // simultâneos para o mesmo profissional e horário não passam os dois.
     const created = await run(
       `INSERT INTO appointments (tenant_id, identifier, client_id, staff_id, scheduled_date, start_time, end_time, total_price, notes, is_recurring, recurrence_interval, sinal_valor, sinal_status, sinal_pix, clube_cortesia)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${HORARIO_LIVRE_SQL}`,
       [tenant, identifier, client.id, staffId, body.data, body.horario, endTime, totalPrice, "", 0, "",
-       sinalValor, sinalStatus, sinalPix ?? "", clubeCortesia ? 1 : 0],
+       sinalValor, sinalStatus, sinalPix ?? "", clubeCortesia ? 1 : 0,
+       ...horarioLivreParams(tenant, staffId, body.data, body.horario, endTime)],
     );
+    if (!created.changes) {
+      return c.json({ error: `${staffName} acabou de ser reservado nesse horário. Escolha outro horário.`, conflicts: [] }, 409);
+    }
     for (const svc of services) {
       await run(
         "INSERT INTO appointment_services (tenant_id, appointment_id, service_id, price, duration) VALUES (?, ?, ?, ?, ?)",
@@ -566,10 +614,11 @@ export function registerPublicRoutes(app: any): void {
     method: "post",
     path: "/api/public/meus-agendamentos",
     request: { body: { content: { "application/json": { schema: z.object({
-      telefone: z.string().min(10).max(20), codigo: z.string().min(3).max(20),
+      telefone: z.string().min(10).max(20), codigo: z.string().min(3).max(30),
     }) } } } },
     responses: {
       200: { description: "Agendamento encontrado", content: { "application/json": { schema: lookupSchema } } },
+      400: { description: "Código antigo, sem sufixo: falar com a barbearia", content: { "application/json": { schema: ErrorSchema } } },
       404: { description: "Não encontrado", content: { "application/json": { schema: ErrorSchema } } },
     },
   });
@@ -577,6 +626,8 @@ export function registerPublicRoutes(app: any): void {
     const barrado = await limiteConsulta(c);
     if (barrado) return barrado;
     const body = c.req.valid("json");
+    const antigo = recusaCodigoAntigo(c, body.codigo);
+    if (antigo) return antigo;
     const apt = await findOwnAppointment(tenantId(c), body.codigo, body.telefone);
     if (!apt) {
       return c.json({ error: "Não encontrei um agendamento com esse WhatsApp e código." }, 404);
@@ -608,6 +659,8 @@ export function registerPublicRoutes(app: any): void {
     const barrado = await limiteConsulta(c);
     if (barrado) return barrado;
     const { codigo } = c.req.valid("param");
+    const antigo = recusaCodigoAntigo(c, codigo);
+    if (antigo) return antigo;
     const body = c.req.valid("json");
     const tenant = tenantId(c);
     const apt = await findOwnAppointment(tenant, codigo, body.telefone);
@@ -626,7 +679,7 @@ export function registerPublicRoutes(app: any): void {
       }
     }
     await run(
-      "UPDATE appointments SET status = 'cancelled', updated_at = datetime('now') WHERE id = ? AND tenant_id = ?",
+      "UPDATE appointments SET status = 'cancelled', updated_at = datetime('now') WHERE id = ? AND tenant_id = ? AND status NOT IN ('cancelled', 'completed')",
       [apt.id, tenant],
     );
     await cancelarFilaPendente(tenant, apt.id as number);
@@ -659,6 +712,8 @@ export function registerPublicRoutes(app: any): void {
     const barrado = await limiteConsulta(c);
     if (barrado) return barrado;
     const { codigo } = c.req.valid("param");
+    const antigo = recusaCodigoAntigo(c, codigo);
+    if (antigo) return antigo;
     const body = c.req.valid("json");
     const tenant = tenantId(c);
     const settings = await getSettings(tenant);
@@ -705,10 +760,17 @@ export function registerPublicRoutes(app: any): void {
       }
     }
 
-    await run(
-      "UPDATE appointments SET staff_id = ?, scheduled_date = ?, start_time = ?, end_time = ?, updated_at = datetime('now') WHERE id = ? AND tenant_id = ?",
-      [staff.id, body.data, body.horario, endTime, apt.id, tenant],
+    // Só remarca se o horário novo continua livre (mesma instrução) e o
+    // agendamento ainda está ativo.
+    const mudou = await run(
+      `UPDATE appointments SET staff_id = ?, scheduled_date = ?, start_time = ?, end_time = ?, updated_at = datetime('now')
+       WHERE id = ? AND tenant_id = ? AND status NOT IN ('cancelled', 'completed') AND ${HORARIO_LIVRE_SQL}`,
+      [staff.id, body.data, body.horario, endTime, apt.id, tenant,
+       ...horarioLivreParams(tenant, staff.id, body.data, body.horario, endTime, apt.id as number)],
     );
+    if (!mudou.changes) {
+      return c.json({ error: `${staff.name} acabou de ser reservado nesse horário. Escolha outro horário.`, conflicts: [] }, 409);
+    }
     // Remarcação recalcula a fila: limpa os lembretes pendentes e gera de
     // novo com a data/hora novas (idempotente — não duplica).
     try {

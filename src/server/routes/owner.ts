@@ -5,21 +5,30 @@
  *                           Diz à tela de login se o dono já tem PIN
  *                           ("d1") ou se é a primeira entrada.
  * POST /api/owner/setup    { pin } -> { token } — cria o PIN do tenant
- *                           piloto numa instalação nova (sem nenhum dono
- *                           ainda). Barbearias novas nascem em /comecar.
+ *                           piloto `default` quando ele ainda não tem
+ *                           acesso. SÓ com o segredo do suporte
+ *                           (header `x-facin-suporte` = FACIN_SUPORTE_TOKEN);
+ *                           sem ele, 404. Barbearias novas nascem em /comecar.
  * POST /api/owner/login    { pin } -> { token } (PIN do D1, com limite de
- *                           tentativas por tenant e por IP)
+ *                           tentativas por tenant e por IP). PINs antigos
+ *                           de 4 dígitos continuam entrando.
+ * POST /api/owner/pin      { pin_novo, pin_atual? | senha? } -> { token } —
+ *                           o dono logado cria ou troca o PIN (6 a 8
+ *                           dígitos). Exige o PIN atual ou a senha da conta,
+ *                           e troca o segredo: tokens antigos param de valer.
  * GET  /api/owner/me       { ok, tenant } — confere se o token vale
  * GET  /api/caixa-do-dia   total de hoje, por status, por forma de
  *                           pagamento, comissões do dia e próximos 3 horários
  */
 import { createRoute, z } from "@clawnify/app";
-import { query, get } from "../db.js";
+import { query, get, run } from "../db.js";
 import { tenantId } from "../lib/tenancy.js";
 import {
   requireOwner, signOwnerToken, resolveOwnerSecret, verifyOwnerPin,
-  ownerAuthSource, createOwnerAuth, isValidPin, getOwnerAuth, podeCriarPrimeiroPin,
+  ownerAuthSource, createOwnerAuth, isValidPinNovo, getOwnerAuth, podeCriarPrimeiroPin,
+  verifyPin, hashPin, generateJwtSecret,
 } from "../lib/auth.js";
+import { segredoConfere } from "./plano.js";
 import {
   LIMITE_CONTA, LIMITE_IP, ipDoPedido, tentar, limparTentativas, mensagemBloqueio,
 } from "../core/limite.js";
@@ -64,16 +73,20 @@ export function registerOwnerRoutes(app: any): void {
   });
   app.openapi(setup, async (c: any) => {
     const tenant = tenantId(c);
+    // Só o suporte cria o PIN do piloto: antes, numa instalação sem nenhum
+    // dono, o primeiro visitante anônimo criava o PIN e lia os clientes.
+    const esperado = (c.env?.FACIN_SUPORTE_TOKEN as string) || "";
+    const recebido = c.req.header("x-facin-suporte") || "";
+    if (!esperado || !segredoConfere(esperado, recebido) || !(await podeCriarPrimeiroPin(tenant))) {
+      return c.json({ error: "Barbearia não encontrada. Para criar a sua, use /comecar." }, 404);
+    }
     const source = await ownerAuthSource(c, tenant);
     if (source !== null) {
       return c.json({ error: "O acesso do dono já está configurado — faça login com o PIN." }, 409);
     }
-    if (!(await podeCriarPrimeiroPin(tenant))) {
-      return c.json({ error: "Barbearia não encontrada. Para criar a sua, use /comecar." }, 404);
-    }
     const body = c.req.valid("json");
-    if (!isValidPin(body.pin)) {
-      return c.json({ error: "O PIN precisa ter de 4 a 8 dígitos, só números." }, 400);
+    if (!isValidPinNovo(body.pin)) {
+      return c.json({ error: "O PIN precisa ter de 6 a 8 dígitos, só números." }, 400);
     }
     if (body.confirmar_pin !== undefined && body.confirmar_pin !== body.pin) {
       return c.json({ error: "Os dois PINs não são iguais." }, 400);
@@ -115,6 +128,64 @@ export function registerOwnerRoutes(app: any): void {
     const secret = await resolveOwnerSecret(c, tenant);
     if (!secret) return c.json({ error: "Login do dono não configurado neste ambiente." }, 503);
     return c.json({ token: await signOwnerToken(secret, tenant) }, 200);
+  });
+
+  const trocarPin = createRoute({
+    method: "post",
+    path: "/api/owner/pin",
+    request: { body: { content: { "application/json": { schema: z.object({
+      pin_novo: z.string(),
+      pin_atual: z.string().optional(),
+      senha: z.string().optional(),
+    }) } } } },
+    responses: {
+      200: { description: "PIN criado ou trocado; token novo (os antigos param de valer)", content: { "application/json": { schema: z.object({ token: z.string() }) } } },
+      400: { description: "PIN novo inválido", content: { "application/json": { schema: ErrorSchema } } },
+      401: { description: "Sem token, ou PIN atual/senha errados", content: { "application/json": { schema: ErrorSchema } } },
+      429: { description: "Muitas tentativas", content: { "application/json": { schema: ErrorSchema } } },
+    },
+  });
+  app.openapi(trocarPin, async (c: any) => {
+    const tenant = tenantId(c);
+    const denied = await requireOwner(c, tenant);
+    if (denied) return denied;
+    const body = c.req.valid("json");
+    if (!isValidPinNovo(body.pin_novo)) {
+      return c.json({ error: "O PIN novo precisa ter de 6 a 8 dígitos, só números." }, 400);
+    }
+    // Conferir o PIN atual ou a senha é um login: mesmo limite (atômico).
+    const chavePin = `pin:${tenant}`;
+    const espera = await tentar([[chavePin, LIMITE_CONTA], [`ip:${ipDoPedido(c)}`, LIMITE_IP]]);
+    if (espera > 0) return c.json({ error: mensagemBloqueio(espera) }, 429);
+    // Só o token não basta (pode ter sido copiado de um aparelho): pede o
+    // PIN atual, quando existe, ou a senha da conta desta barbearia.
+    const row = await getOwnerAuth(tenant);
+    const pinConfere = !!(row?.pin_hash && body.pin_atual && await verifyPin(body.pin_atual, row.pin_hash));
+    let senhaConfere = false;
+    if (!pinConfere && body.senha) {
+      const contas = await query<{ senha_hash: string }>(
+        "SELECT senha_hash FROM tenant_contas WHERE tenant_id = ? AND senha_hash <> ''", [tenant],
+      );
+      for (const conta of contas) {
+        if (await verifyPin(body.senha, conta.senha_hash)) { senhaConfere = true; break; }
+      }
+    }
+    if (!pinConfere && !senhaConfere) {
+      return c.json({
+        error: row?.pin_hash
+          ? "Confirme com o PIN atual ou com a senha da conta."
+          : "Confirme com a senha da conta para criar o PIN.",
+      }, 401);
+    }
+    await limparTentativas(chavePin);
+    // Segredo novo: todo token emitido antes (inclusive o deste pedido)
+    // para de valer, e quem tinha o PIN antigo perde a entrada.
+    const segredo = generateJwtSecret();
+    await run(
+      "UPDATE owner_auth SET pin_hash = ?, jwt_secret = ? WHERE tenant_id = ?",
+      [await hashPin(body.pin_novo), segredo, tenant],
+    );
+    return c.json({ token: await signOwnerToken(segredo, tenant) }, 200);
   });
 
   const me = createRoute({

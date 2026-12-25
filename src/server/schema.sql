@@ -345,3 +345,13 @@ CREATE TABLE IF NOT EXISTS tentativas_login (
   janela_inicio INTEGER NOT NULL DEFAULT 0,
   bloqueado_ate INTEGER NOT NULL DEFAULT 0
 );
+
+-- Endereços que uma barbearia já usou e trocou (um por troca). Ficam
+-- reservados para sempre: cadastro e troca de endereço tratam o slug como
+-- "em uso", e as rotas abertas respondem 404 nele (não há linha em tenants).
+-- Cartão, QR e links antigos nunca abrem a agenda nem o Pix de outra loja.
+CREATE TABLE IF NOT EXISTS slugs_antigos (
+  slug TEXT PRIMARY KEY,
+  tenant_id TEXT NOT NULL,
+  trocado_em TEXT DEFAULT (datetime('now'))
+);
