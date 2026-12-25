@@ -16,11 +16,12 @@ import { tenantId } from "../lib/tenancy.js";
 import { requireOwner } from "../lib/auth.js";
 import {
   getSettings, saveSettings, parseHorarios, defaultHorarios,
-  parseLembreteJanelas, parseSinalTipo,
+  parseLembreteJanelas, parseSinalTipo, chavePixValida,
   type Settings,
 } from "../lib/settings.js";
 import { digitsOnly } from "../../shared/format.ts";
 import { estadoDoPlano } from "../lib/plano.js";
+import { DEFAULT_TENANT } from "../lib/tenancy.js";
 
 const ErrorSchema = z.object({ error: z.string() }).openapi("SettingsError");
 
@@ -51,6 +52,9 @@ const SettingsSchema = z.object({
   clube_preco: z.number(),
   clube_cortes_mes: z.number().int(),
   clube_ativo: z.boolean(),
+  pix_chave: z.string(),
+  pix_nome: z.string(),
+  pix_cidade: z.string(),
 }).openapi("Settings");
 
 const FolgaSchema = z.object({
@@ -95,6 +99,9 @@ export function registerSettingsRoutes(app: any): void {
         clube_preco: z.number().min(0).max(100000).optional(),
         clube_cortes_mes: z.number().int().min(0).max(31).optional(),
         clube_ativo: z.boolean().optional(),
+        pix_chave: z.string().max(77).optional(),
+        pix_nome: z.string().max(25).optional(),
+        pix_cidade: z.string().max(15).optional(),
       }) } } },
     },
     responses: {
@@ -122,6 +129,10 @@ export function registerSettingsRoutes(app: any): void {
     if (body.sinal_tipo !== undefined && !sinalTipo) {
       return c.json({ error: "Tipo de sinal inválido." }, 400);
     }
+    const pixChave = (body.pix_chave ?? current.pix_chave).trim();
+    if (!chavePixValida(pixChave)) {
+      return c.json({ error: "Chave Pix inválida. Use CPF ou CNPJ (só números), celular com +55, e-mail ou a chave aleatória." }, 400);
+    }
     const next: Settings = {
       nome: (body.nome ?? current.nome).trim(),
       whatsapp: digitsOnly(body.whatsapp ?? current.whatsapp),
@@ -137,6 +148,9 @@ export function registerSettingsRoutes(app: any): void {
       clube_preco: body.clube_preco ?? current.clube_preco,
       clube_cortes_mes: body.clube_cortes_mes ?? current.clube_cortes_mes,
       clube_ativo: body.clube_ativo ?? current.clube_ativo,
+      pix_chave: pixChave,
+      pix_nome: (body.pix_nome ?? current.pix_nome).trim(),
+      pix_cidade: (body.pix_cidade ?? current.pix_cidade).trim(),
     };
     await saveSettings(tenant, next);
     return c.json({ settings: await getSettings(tenant) }, 200);
@@ -158,7 +172,7 @@ export function registerSettingsRoutes(app: any): void {
     const q = c.req.valid("query");
     const rows = await query<{ id: number; staff_id: number; staff_name: string; dia_semana: number }>(
       `SELECT f.id, f.staff_id, COALESCE(s.name, '') as staff_name, f.dia_semana
-       FROM folgas_profissional f LEFT JOIN staff s ON s.id = f.staff_id
+       FROM folgas_profissional f LEFT JOIN staff s ON s.id = f.staff_id AND s.tenant_id = f.tenant_id
        WHERE f.tenant_id = ? ${q.staff_id ? "AND f.staff_id = ?" : ""}
        ORDER BY f.staff_id ASC, f.dia_semana ASC`,
       q.staff_id ? [tenant, Number(q.staff_id)] : [tenant],
@@ -238,8 +252,10 @@ export function registerSettingsRoutes(app: any): void {
   app.openapi(loja, async (c: any) => {
     const tenant = tenantId(c);
     const settings = await getSettings(tenant);
-    const nome = settings.nome || (c.env?.FACIN_SHOP_NAME as string) || "Barbearia";
-    const whatsapp = settings.whatsapp || digitsOnly((c.env?.FACIN_WHATSAPP as string) || "");
+    // Nome e WhatsApp do Worker só valem para o piloto, nunca para uma barbearia cadastrada.
+    const piloto = tenant === DEFAULT_TENANT;
+    const nome = settings.nome || (piloto ? (c.env?.FACIN_SHOP_NAME as string) : "") || "Barbearia";
+    const whatsapp = settings.whatsapp || (piloto ? digitsOnly((c.env?.FACIN_WHATSAPP as string) || "") : "");
     // Só dois sinais públicos do plano, do próprio tenant: nada de uso ou teto.
     const plano = await estadoDoPlano(tenant);
     return c.json({

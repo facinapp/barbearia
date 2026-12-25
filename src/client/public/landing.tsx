@@ -1,21 +1,20 @@
 /**
  * Landing + login — a porta de entrada do subdomínio (fase 3, correção 3).
  *
- * O que é, para quem, como funciona em 3 passos, o slogan e "Teste grátis"
- * sem preço inventado. Login do dono da barbearia em três caminhos:
- *   1. Google via Cloudflare Access (plano A) — link para o painel; o
- *      Access cuida do login quando estiver ligado no dashboard.
- *   2. Google Identity Services (plano B) — botão "Entrar com Google".
- *   3. E-mail/senha — entrar ou criar a conta da barbearia.
- * Sem GOOGLE_CLIENT_ID, o botão do Google fica desabilitado com aviso; o
- * e-mail/senha funciona sozinho. O login por PIN da fase 2 continua no
- * painel do tenant piloto (/painel).
+ * O que é, para quem, como funciona em 3 passos e "Comece grátis".
+ * `/` abre em "Já tenho conta"; `/comecar` (o endereço do "Comece grátis"
+ * do anúncio) abre direto no cadastro. Login do dono em dois caminhos, os
+ * dois do próprio app (sem Cloudflare Access):
+ *   1. E-mail e senha — entrar ou criar a conta da barbearia.
+ *   2. Google Identity Services — só aparece com GOOGLE_CLIENT_ID.
+ * O login por PIN continua no painel do tenant piloto (/painel).
  */
 import { useEffect, useRef, useState } from "preact/hooks";
 import { api, setOwnerToken, setTenantSlug } from "../api";
 import { friendlyMessage } from "../lib/friendly-message";
 import { formatPhoneBR } from "../../shared/format";
 import type { AuthConfig } from "../types";
+import { paginaDaLoja } from "../../shared/rotas";
 
 declare global {
   interface Window {
@@ -32,9 +31,9 @@ declare global {
 
 const SLOGAN = "Seu negócio crescendo sem complicação. Mais dinheiro no bolso. Simples, barato e no celular.";
 
-export function Landing() {
+export function Landing({ modoInicial = "entrar" }: { modoInicial?: "entrar" | "criar" }) {
   const [config, setConfig] = useState<AuthConfig | null>(null);
-  const [modo, setModo] = useState<"entrar" | "criar">("entrar");
+  const [modo, setModo] = useState<"entrar" | "criar">(modoInicial);
   const [email, setEmail] = useState("");
   const [senha, setSenha] = useState("");
   const [nomeDono, setNomeDono] = useState("");
@@ -50,8 +49,13 @@ export function Landing() {
   useEffect(() => {
     api<AuthConfig>("GET", "/api/public/auth-config")
       .then(setConfig)
-      .catch(() => setConfig({ google_enabled: false, access_enabled: false, email_enabled: true }));
+      .catch(() => setConfig({ google_enabled: false, google_client_id: null, email_enabled: true }));
   }, []);
+
+  // /comecar: rola direto para o cadastro.
+  useEffect(() => {
+    if (modoInicial === "criar") document.getElementById("criar-conta")?.scrollIntoView();
+  }, [modoInicial]);
 
   // Google Identity Services (plano B): carrega o script só quando ligado.
   useEffect(() => {
@@ -152,7 +156,7 @@ export function Landing() {
         setOwnerToken(data.token);
         setTenantSlug(data.tenant);
         setSucessoCadastro({ tenant: data.tenant, nome: nomeBarbearia.trim() });
-        setOk(`Conta criada! Sua página pública é /p/${data.tenant}. Abrindo o painel...`);
+        setOk(`Conta criada! Sua página pública é ${paginaDaLoja(data.tenant)}. Abrindo o painel...`);
         window.setTimeout(() => {
           window.location.href = `/painel?tenant=${data.tenant}`;
         }, 1200);
@@ -177,14 +181,14 @@ export function Landing() {
             você confirma no WhatsApp e o caixa do dia se fecha em segundos.
           </p>
           <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
-            <a href="#criar-conta" className="inline-flex min-h-14 items-center rounded-2xl bg-emerald-700 px-6 text-lg font-bold text-white shadow-md transition-all active:scale-[0.97]">
+            <a href="/comecar" onClick={(e) => { e.preventDefault(); setModo("criar"); setErro(null); window.history.replaceState(null, "", "/comecar"); document.getElementById("criar-conta")?.scrollIntoView({ behavior: "smooth" }); }} className="inline-flex min-h-14 items-center rounded-2xl bg-emerald-700 px-6 text-lg font-bold text-white shadow-md transition-all active:scale-[0.97]">
               Começar grátis
             </a>
-            <a href="/p/default" className="inline-flex min-h-14 items-center rounded-2xl bg-white px-6 text-lg font-semibold shadow-sm transition-all active:scale-[0.97]">
+            <a href="/agendar" className="inline-flex min-h-14 items-center rounded-2xl bg-white px-6 text-lg font-semibold shadow-sm transition-all active:scale-[0.97]">
               Ver uma barbearia
             </a>
           </div>
-          <p className="mt-2 text-xs text-stone-500">Teste grátis, sem cartão. O preço será definido e avisado antes de qualquer cobrança.</p>
+          <p className="mt-2 text-xs text-stone-500">Comece grátis, sem cartão. Quando quiser mais, a assinatura é cobrada pelo thelinkpays.</p>
         </header>
 
         <section aria-label="Para quem" className="mt-10 grid gap-3 sm:grid-cols-3">
@@ -204,7 +208,7 @@ export function Landing() {
           <h2 className="text-lg font-bold">Como funciona</h2>
           <ol className="mt-3 space-y-3">
             {[
-              "Você cria a conta da sua barbearia e ganha sua página pública (ex.: /p/sua-barbearia).",
+              "Você cria a conta da sua barbearia e ganha sua página pública (ex.: barbearia.facin.app/sua-barbearia).",
               "O cliente abre a sua página, escolhe o serviço e o horário, e pronto, sem aplicativo.",
               "Você confirma no WhatsApp com 1 toque, recebe o sinal via Pix e fecha o caixa do dia.",
             ].map((passo, i) => (
@@ -231,19 +235,13 @@ export function Landing() {
             <div role="status" className="mt-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{ok}</div>
           )}
 
-          {config?.access_enabled && (
-            <a href="/painel" className="mt-4 flex min-h-14 items-center justify-center gap-2 rounded-2xl bg-white text-base font-bold shadow-sm ring-1 ring-stone-200 transition-all active:scale-[0.97]">
-              Entrar com Google
-            </a>
-          )}
-
           {config?.google_enabled && (
             <div ref={googleBtnRef} className="mt-3 flex justify-center" />
           )}
 
           <div className="my-4 flex items-center gap-3 text-xs text-stone-400">
             <span className="h-px flex-1 bg-stone-200" />
-            {(config?.access_enabled || config?.google_enabled) ? "ou com e-mail e senha" : "Entre com e-mail e senha"}
+            {config?.google_enabled ? "ou com e-mail e senha" : "Entre com e-mail e senha"}
             <span className="h-px flex-1 bg-stone-200" />
           </div>
 
@@ -252,8 +250,8 @@ export function Landing() {
               <p className="text-base font-semibold text-emerald-800">Barbearia pronta</p>
               <p className="text-sm text-stone-600">
                 {sucessoCadastro.nome} · página pública{" "}
-                <a className="font-medium text-emerald-700 underline" href={`/p/${sucessoCadastro.tenant}`}>
-                  /p/{sucessoCadastro.tenant}
+                <a className="font-medium text-emerald-700 underline" href={paginaDaLoja(sucessoCadastro.tenant)}>
+                  {paginaDaLoja(sucessoCadastro.tenant)}
                 </a>
               </p>
               <a

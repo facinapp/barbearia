@@ -2,9 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { DatabaseSync } from "node:sqlite";
-import { generateKeyPairSync, sign } from "node:crypto";
 import { before, test } from "node:test";
-import { verifyAccessJwt } from "./lib/access.ts";
+import { comoDono } from "./test-helpers.ts";
 
 // Fase 3 — mesmo padrão de harness da fase 2 (bundle das rotas reais).
 const require = createRequire(import.meta.url);
@@ -19,7 +18,9 @@ before(async () => {
   bundle = `data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString("base64")}`;
 });
 
-async function setup(t: { after: (fn: () => void) => void }, extraEnv: Record<string, string> = {}) {
+const SUPORTE = "segredo-do-suporte-fase3";
+
+async function setup(t: { after: (fn: () => void) => void }, extraEnv: Record<string, string> = { FACIN_SUPORTE_TOKEN: SUPORTE }) {
   const { default: app } = await import(`${bundle}#${scenario++}`);
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());
@@ -36,7 +37,7 @@ async function setup(t: { after: (fn: () => void) => void }, extraEnv: Record<st
   };
   const call = async (method: string, path: string, body?: object, headers?: Record<string, string>) => {
     const response = await app.request(path, {
-      method, headers: { "content-type": "application/json", ...(headers ?? {}) },
+      method, headers: { "content-type": "application/json", ...(await comoDono(db, path, headers)) },
       ...(body ? { body: JSON.stringify(body) } : {}),
     }, env);
     return { status: response.status, body: await response.json() };
@@ -102,9 +103,10 @@ test("fila: marcar confirmação como enviada confirma o agendamento; cancelar c
   // Cancelar o agendamento cancela os lembretes pendentes.
   const criado2 = await call("POST", "/api/public/agendamentos", BOOK({ horario: "11:00", telefone: "(11) 98888-1111", nome: "Outro" }));
   assert.equal(criado2.status, 201);
-  assert.equal((await call("POST", "/api/public/agendamentos/APT-2/cancelar", { telefone: "(11) 98888-1111" })).status, 200);
+  const cod2: string = criado2.body.appointment.identifier;
+  assert.equal((await call("POST", `/api/public/agendamentos/${cod2}/cancelar`, { telefone: "(11) 98888-1111" })).status, 200);
   const fila2 = await call("GET", "/api/lembretes");
-  assert.equal(fila2.body.lembretes.filter((f: { identifier: string }) => f.identifier === "APT-2").length, 0);
+  assert.equal(fila2.body.lembretes.filter((f: { identifier: string }) => f.identifier === cod2).length, 0);
 });
 
 test("fila: opt-out não gera linha nenhuma; janela configurável muda a fila", async (t) => {
@@ -148,7 +150,7 @@ test("sinal: fixo sem chave Pix não quebra o agendamento (isento); com chave, g
   assert.equal(comPix.body.sinal_valor, 25); // 50% de R$ 50
   assert.equal(comPix.body.sinal_status, "aguardando");
   assert.equal(comPix.body.sinal_indisponivel, false);
-  assert.ok(typeof comPix.body.pix_copia_cola === "string" && comPix.body.pix_copia_cola.startsWith("000202"));
+  assert.ok(typeof comPix.body.pix_copia_cola === "string" && comPix.body.pix_copia_cola.startsWith("000201"));
   assert.equal((await callPix("POST", "/api/appointments/1/sinal-confirmado", {})).status, 200);
   const detalhe = await callPix("GET", "/api/appointments/1");
   assert.equal(detalhe.body.appointment.sinal_status, "confirmado");
@@ -157,27 +159,36 @@ test("sinal: fixo sem chave Pix não quebra o agendamento (isento); com chave, g
 
 // ── 3. Clube de assinaturas ────────────────────────────────────────
 
-test("clube: assinante com cortesia não paga; depois dos cortes inclusos, cobra normal", async (t) => {
+test("clube: a agenda aberta não usa a cortesia; o dono aplica no painel até os cortes inclusos", async (t) => {
   const { call } = await setup(t);
   await call("PUT", "/api/settings", { clube_ativo: true, clube_nome: "Clube do Corte", clube_preco: 99, clube_cortes_mes: 2 });
   await call("PUT", "/api/clients/1", { assinante_clube: 1 });
-  // Cliente 1 é o João Silva, telefone (11) 99999-0001 no seed.
+  // Cliente 1 é o João Silva, telefone (11) 99999-0001 no seed. Quem sabe o
+  // telefone dele agenda, mas paga normal: a cortesia não sai sozinha.
   const b1 = await call("POST", "/api/public/agendamentos", BOOK({ telefone: "(11) 99999-0001", nome: "João Silva" }));
   assert.equal(b1.status, 201, JSON.stringify(b1.body));
-  assert.equal(b1.body.total_price, 0);
-  assert.equal(b1.body.clube_cortesia, true);
+  assert.equal(b1.body.total_price, 50);
+  assert.equal(b1.body.clube_cortesia, false);
+  // O dono confere a pessoa e aplica a cortesia.
+  const c1 = await call("POST", "/api/appointments/1/cortesia-clube");
+  assert.equal(c1.status, 200, JSON.stringify(c1.body));
+  assert.equal((await call("GET", "/api/appointments/1")).body.appointment.total_price, 0);
   assert.equal((await call("PUT", "/api/appointments/1", { status: "completed", forma_pagamento: "pix" })).status, 200);
   const b2 = await call("POST", "/api/public/agendamentos", BOOK({ data: "2027-01-16", telefone: "(11) 99999-0001", nome: "João Silva" }));
-  assert.equal(b2.body.total_price, 0);
-  assert.equal((await call("PUT", "/api/appointments/2", { status: "completed", forma_pagamento: "pix" })).status, 200);
-  // Terceiro corte no mês: cortesia esgotada, cobra R$ 50.
+  assert.equal((await call("POST", "/api/appointments/2/cortesia-clube")).status, 200);
+  assert.equal(b2.status, 201);
+  // Terceiro corte no mês: cortesia esgotada, a rota recusa e cobra R$ 50.
   const b3 = await call("POST", "/api/public/agendamentos", BOOK({ data: "2027-01-18", telefone: "(11) 99999-0001", nome: "João Silva" }));
   assert.equal(b3.status, 201, JSON.stringify(b3.body));
-  assert.equal(b3.body.total_price, 50);
-  assert.equal(b3.body.clube_cortesia, false);
+  assert.equal((await call("POST", "/api/appointments/3/cortesia-clube")).status, 400);
+  assert.equal((await call("GET", "/api/appointments/3")).body.appointment.total_price, 50);
+  // Cliente que não é assinante nunca ganha cortesia.
+  const b4 = await call("POST", "/api/public/agendamentos", BOOK({ data: "2027-01-19", telefone: "(11) 98888-1234", nome: "Avulso" }));
+  assert.equal(b4.status, 201);
+  assert.equal((await call("POST", "/api/appointments/4/cortesia-clube")).status, 400);
   // Uso do clube no mês corrente (hoje é 2026-12; os agendamentos de
   // teste são de 2027-01, então o mês corrente está zerado — o controle
-  // de uso já foi provado acima pelo 3º agendamento cobrando R$ 50).
+  // de uso já foi provado acima pelo 3º agendamento).
   const uso = await call("GET", "/api/clients/1/clube");
   assert.equal(uso.body.usados, 0);
   assert.equal(uso.body.restantes, 2);
@@ -258,7 +269,7 @@ test("auth: cadastro por e-mail/senha cria tenant isolado com seed próprio; log
   });
   assert.equal(cadastro.status, 201, JSON.stringify(cadastro.body));
   assert.equal(cadastro.body.tenant, "barbearia-do-ze");
-  assert.equal(cadastro.body.pagina_url, "/p/barbearia-do-ze");
+  assert.equal(cadastro.body.pagina_url, "/barbearia-do-ze");
   const auth = { Authorization: `Bearer ${cadastro.body.token}`, "x-facin-tenant": "barbearia-do-ze" };
   // Seed próprio do tenant: 6 serviços, 4 profissionais, 0 clientes.
   const servicos = await call("GET", "/api/public/servicos", undefined, { "x-facin-tenant": "barbearia-do-ze" });
@@ -272,7 +283,7 @@ test("auth: cadastro por e-mail/senha cria tenant isolado com seed próprio; log
   // (regra da fase 2: havendo PIN/conta em algum tenant, o modo piloto fecha).
   const tokenOutroTenant = await call("GET", "/api/clients", undefined, { Authorization: `Bearer ${cadastro.body.token}` });
   assert.equal(tokenOutroTenant.status, 401);
-  assert.equal((await call("GET", "/api/clients")).status, 401);
+  assert.equal((await call("GET", "/api/clients", undefined, { authorization: "" })).status, 401);
 
   // E-mail duplicado e senha curta são recusados; login errado dá 401.
   assert.equal((await call("POST", "/api/auth/cadastro", {
@@ -289,60 +300,83 @@ test("auth: cadastro por e-mail/senha cria tenant isolado com seed próprio; log
   // Troca de slug: os dados seguem o tenant; o slug antigo fica vazio.
   const troca = await call("POST", "/api/tenants/slug", { novo_slug: "ze-barbearia" }, auth);
   assert.equal(troca.status, 200, JSON.stringify(troca.body));
-  assert.equal(troca.body.pagina_url, "/p/ze-barbearia");
+  assert.equal(troca.body.pagina_url, "/ze-barbearia");
   const servicosNovo = await call("GET", "/api/public/servicos", undefined, { "x-facin-tenant": "ze-barbearia" });
   assert.equal(servicosNovo.body.services.length, 6);
+  // O endereço antigo fica sem barbearia: a rota aberta responde 404.
   const servicosAntigo = await call("GET", "/api/public/servicos", undefined, { "x-facin-tenant": "barbearia-do-ze" });
-  assert.equal(servicosAntigo.body.services.length, 0);
+  assert.equal(servicosAntigo.status, 404);
   // Slug em uso e slug inválido são recusados.
   const authNovo = { Authorization: `Bearer ${troca.body.token}`, "x-facin-tenant": "ze-barbearia" };
   assert.equal((await call("POST", "/api/tenants/slug", { novo_slug: "default" }, authNovo)).status, 400);
+  // Uma troca só: a segunda é recusada e fica com o suporte.
+  const segunda = await call("POST", "/api/tenants/slug", { novo_slug: "ze-cortes" }, authNovo);
+  assert.equal(segunda.status, 403);
+});
+
+test("auth: com plano pago, a troca de endereço fica com o suporte", async (t) => {
+  const { db, call } = await setup(t);
+  const cadastro = await call("POST", "/api/auth/cadastro", {
+    nome_barbearia: "Barbearia Paga", nome_dono: "Dono", email: "dono@paga.com", senha: "segredo123",
+  });
+  assert.equal(cadastro.status, 201);
+  db.prepare("INSERT INTO tenant_plano (tenant_id, plano) VALUES (?, 'pago')").run(cadastro.body.tenant);
+  const auth = { Authorization: `Bearer ${cadastro.body.token}`, "x-facin-tenant": cadastro.body.tenant };
+  assert.equal((await call("POST", "/api/tenants/slug", { novo_slug: "paga-nova" }, auth)).status, 403);
+});
+
+test("auth: cadastro tem limite por IP (5 por hora)", async (t) => {
+  const { call } = await setup(t);
+  const ip = { "cf-connecting-ip": "203.0.113.9" };
+  for (let i = 0; i < 5; i++) {
+    const r = await call("POST", "/api/auth/cadastro", {
+      nome_barbearia: `Barbearia ${i}`, nome_dono: "Dono", email: `dono${i}@x.com`, senha: "segredo123",
+    }, ip);
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+  }
+  const sexto = await call("POST", "/api/auth/cadastro", {
+    nome_barbearia: "Barbearia 6", nome_dono: "Dono", email: "dono6@x.com", senha: "segredo123",
+  }, ip);
+  assert.equal(sexto.status, 429);
+  // Outro IP continua cadastrando.
+  const outroIp = await call("POST", "/api/auth/cadastro", {
+    nome_barbearia: "Barbearia 7", nome_dono: "Dono", email: "dono7@x.com", senha: "segredo123",
+  }, { "cf-connecting-ip": "203.0.113.10" });
+  assert.equal(outroIp.status, 201);
+});
+
+test("auth: senha errada 5 vezes bloqueia o e-mail; senha antiga em sha256 vira pbkdf2 no login", async (t) => {
+  const { db, call } = await setup(t);
+  const cadastro = await call("POST", "/api/auth/cadastro", {
+    nome_barbearia: "Barbearia Senha", nome_dono: "Dono", email: "s@x.com", senha: "segredo123",
+  });
+  assert.equal(cadastro.status, 201);
+  const salvo = db.prepare("SELECT senha_hash FROM tenant_contas WHERE email = 's@x.com'").get() as { senha_hash: string };
+  assert.ok(salvo.senha_hash.startsWith("pbkdf2$"));
+  // Simula uma conta antiga (sal$sha256 de "segredo123" com sal "ab").
+  const legado = "ab$" + (await import("node:crypto")).createHash("sha256").update("ab:segredo123").digest("hex");
+  db.prepare("UPDATE tenant_contas SET senha_hash = ? WHERE email = 's@x.com'").run(legado);
+  assert.equal((await call("POST", "/api/auth/login", { email: "s@x.com", senha: "segredo123" })).status, 200);
+  const migrado = db.prepare("SELECT senha_hash FROM tenant_contas WHERE email = 's@x.com'").get() as { senha_hash: string };
+  assert.ok(migrado.senha_hash.startsWith("pbkdf2$"));
+  for (let i = 0; i < 5; i++) {
+    assert.equal((await call("POST", "/api/auth/login", { email: "s@x.com", senha: "errada123" })).status, 401);
+  }
+  assert.equal((await call("POST", "/api/auth/login", { email: "s@x.com", senha: "segredo123" })).status, 429);
 });
 
 test("auth: config diz o que está ligado; Google desligado sem Client ID; PIN do piloto continua", async (t) => {
   const { call } = await setup(t);
   const cfg = await call("GET", "/api/public/auth-config");
   assert.equal(cfg.body.google_enabled, false);
-  assert.equal(cfg.body.access_enabled, false);
+  assert.equal("access_enabled" in cfg.body, false);
   assert.equal(cfg.body.email_enabled, true);
   assert.equal((await call("POST", "/api/auth/google", { id_token: "qualquer" })).status, 503);
   // PIN do piloto: setup + login seguem funcionando.
-  const setupPin = await call("POST", "/api/owner/setup", { pin: "1234", confirmar_pin: "1234" });
+  const setupPin = await call("POST", "/api/owner/setup", { pin: "123456", confirmar_pin: "123456" }, { "x-facin-suporte": SUPORTE });
   assert.equal(setupPin.status, 201);
-  const login = await call("POST", "/api/owner/login", { pin: "1234" });
+  const login = await call("POST", "/api/owner/login", { pin: "123456" });
   assert.equal(login.status, 200);
   const status = await call("GET", "/api/owner/status");
   assert.equal(status.body.pin, true);
-});
-
-// ── 7. Cloudflare Access (JWT RS256, puro — sem rede) ──────────────
-
-function base64url(data: Buffer): string {
-  return data.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-
-test("access: JWT RS256 válido passa; assinatura, audiência, emissor e expiração são conferidos", async () => {
-  const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
-  const jwk = publicKey.export({ format: "jwk" }) as JsonWebKey;
-  jwk.kid = "access-key-1";
-  const team = "facin.cloudflareaccess.com";
-  const aud = "aud-tag-exemplo";
-  const agora = Math.floor(Date.now() / 1000);
-  const assinar = (claims: Record<string, unknown>): string => {
-    const header = base64url(Buffer.from(JSON.stringify({ alg: "RS256", kid: "access-key-1", typ: "JWT" })));
-    const payload = base64url(Buffer.from(JSON.stringify(claims)));
-    const sig = sign(null, Buffer.from(`${header}.${payload}`), privateKey);
-    return `${header}.${payload}.${base64url(sig)}`;
-  };
-  const bom = assinar({ email: "dono@barbearia.com", aud, iss: `https://${team}/`, exp: agora + 3600 });
-  const ok = await verifyAccessJwt(bom, { keys: [jwk] }, team, aud);
-  assert.ok(ok);
-  assert.equal(ok?.email, "dono@barbearia.com");
-  // Audiência errada, emissor errado e expirado são recusados.
-  assert.equal(await verifyAccessJwt(assinar({ email: "dono@barbearia.com", aud: "outra", iss: `https://${team}/`, exp: agora + 3600 }), { keys: [jwk] }, team, aud), null);
-  assert.equal(await verifyAccessJwt(assinar({ email: "dono@barbearia.com", aud, iss: "https://outro/", exp: agora + 3600 }), { keys: [jwk] }, team, aud), null);
-  assert.equal(await verifyAccessJwt(assinar({ email: "dono@barbearia.com", aud, iss: `https://${team}/`, exp: agora - 10 }), { keys: [jwk] }, team, aud), null);
-  // Assinatura adulterada é recusada.
-  const partes = bom.split(".");
-  assert.equal(await verifyAccessJwt(`${partes[0]}.${partes[1]}.${base64url(Buffer.from("assinatura-falsa"))}`, { keys: [jwk] }, team, aud), null);
 });

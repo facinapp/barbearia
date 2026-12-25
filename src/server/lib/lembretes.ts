@@ -87,10 +87,10 @@ export async function carregarAgendamentoFila(tenant: string, appointmentId: num
             COALESCE(s.name, '') as staff_name, a.scheduled_date, a.start_time, a.status,
             COALESCE(cl.nao_receber_whatsapp, 0) as nao_receber_whatsapp,
             COALESCE((SELECT GROUP_CONCAT(sv.name, ' + ') FROM appointment_services aps
-              JOIN services sv ON sv.id = aps.service_id WHERE aps.appointment_id = a.id), '') as service_names
+              JOIN services sv ON sv.id = aps.service_id AND sv.tenant_id = aps.tenant_id WHERE aps.appointment_id = a.id), '') as service_names
      FROM appointments a
-     LEFT JOIN clients cl ON cl.id = a.client_id
-     LEFT JOIN staff s ON s.id = a.staff_id
+     LEFT JOIN clients cl ON cl.id = a.client_id AND cl.tenant_id = a.tenant_id
+     LEFT JOIN staff s ON s.id = a.staff_id AND s.tenant_id = a.tenant_id
      WHERE a.id = ? AND a.tenant_id = ?`,
     [appointmentId, tenant],
   );
@@ -173,8 +173,8 @@ export async function listarFila(tenant: string): Promise<FilaItem[]> {
             a.identifier, a.client_id, a.scheduled_date, a.start_time,
             cl.name as client_name, cl.phone as client_phone
      FROM lembretes_fila f
-     JOIN appointments a ON a.id = f.appointment_id
-     LEFT JOIN clients cl ON cl.id = a.client_id
+     JOIN appointments a ON a.id = f.appointment_id AND a.tenant_id = f.tenant_id
+     LEFT JOIN clients cl ON cl.id = a.client_id AND cl.tenant_id = a.tenant_id
      WHERE f.tenant_id = ? AND f.status IN ('pendente', 'enviado')
      ORDER BY f.enviar_apos ASC, f.id ASC`,
     [tenant],

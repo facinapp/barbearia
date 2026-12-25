@@ -11,21 +11,23 @@
  *    ativar o plano pago. Caixa, agenda já marcada, atendimentos em
  *    andamento, conclusão e leitura de dados nunca travam.
  *  - No pago, agendamentos são ilimitados.
+ *  - Quem diz se a conta é paga e qual é o teto do grátis é a cobrança
+ *    (core/cobranca.ts): o thelinkpays quando ligado, senão o plano manual
+ *    do D1 com o teto de plano-config.ts.
  *
  * `avaliarPlano` é puro (sem banco) e decide tudo; o resto só lê e grava.
  */
 import { get, run } from "../db.js";
-import { METRICA_PLANO, RECURSOS_PAGOS, TETO_GRATIS_MES, type Recurso } from "./plano-config.ts";
+import { METRICA_PLANO, METRICA_THELINKPAYS, RECURSOS_PAGOS, TETO_GRATIS_MES, type Recurso } from "./plano-config.ts";
 import { avaliarPlano, mesDoNegocio, planoPadrao, type AvaliacaoPlano, type PlanoRow, type PlanoTipo } from "./plano-regras.ts";
-import { LIMITE_THELINKPAYS, planoThelinkpays } from "./thelinkpays.ts";
+import { cobrancaAtual, contaDoTenant } from "../core/cobranca.ts";
 
 export { avaliarPlano, mesDoNegocio, inicioDoProximoMes, planoPadrao } from "./plano-regras.ts";
 export type { AvaliacaoPlano, EstadoPlano, PlanoRow, PlanoTipo } from "./plano-regras.ts";
 
 // ── Banco (D1) ─────────────────────────────────────────────────────────
 
-/** Só a linha do D1 (ativação manual do suporte). */
-async function lerPlanoLocal(tenant: string): Promise<PlanoRow> {
+export async function lerPlano(tenant: string): Promise<PlanoRow> {
   const row = await get<PlanoRow>(
     `SELECT tenant_id, plano, ativado_em, origem, ativado_por, observacao,
             usuarios_extras, unidades_extras, carencia_inicio, carencia_mes
@@ -34,27 +36,6 @@ async function lerPlanoLocal(tenant: string): Promise<PlanoRow> {
   );
   if (!row) return planoPadrao(tenant);
   return { ...row, plano: row.plano === "pago" ? "pago" : "gratis" };
-}
-
-/**
- * Plano efetivo e teto do grátis. O pago manual (suporte) vale sempre; fora
- * dele, quem decide é o thelinkpays: assinatura ativa = pago. O teto do
- * grátis também vem de lá (limite `agendamentos_mes`).
- */
-async function lerPlanoEfetivo(tenant: string): Promise<{ plano: PlanoRow; teto: number }> {
-  const local = await lerPlanoLocal(tenant);
-  if (local.plano === "pago") return { plano: local, teto: TETO_GRATIS_MES };
-  const remoto = await planoThelinkpays(tenant);
-  if (remoto?.plan === "paid") {
-    return { plano: { ...local, plano: "pago", origem: "thelinkpays", ativado_em: local.ativado_em }, teto: TETO_GRATIS_MES };
-  }
-  const limite = remoto?.limits?.[LIMITE_THELINKPAYS];
-  const teto = typeof limite === "number" && Number.isFinite(limite) && limite >= 0 ? Math.floor(limite) : TETO_GRATIS_MES;
-  return { plano: local, teto };
-}
-
-export async function lerPlano(tenant: string): Promise<PlanoRow> {
-  return (await lerPlanoEfetivo(tenant)).plano;
 }
 
 export async function contarUso(tenant: string, mes: string): Promise<number> {
@@ -89,12 +70,30 @@ async function abrirCarencia(tenant: string, mes: string, now: Date): Promise<vo
  * 72h de aviso.
  */
 export async function estadoDoPlano(tenant: string, now: Date = new Date()): Promise<AvaliacaoPlano> {
-  let { plano, teto } = await lerPlanoEfetivo(tenant);
+  let plano = await lerPlano(tenant);
   const mes = mesDoNegocio(now);
   const uso = await contarUso(tenant, mes);
-  if (plano.plano === "gratis" && uso >= teto && plano.carencia_mes !== mes) {
+  // Teto e plano pago vêm da cobrança. Um pago ativado à mão pelo suporte
+  // continua valendo mesmo com o thelinkpays ligado.
+  let teto: number | null = TETO_GRATIS_MES;
+  let pagoNaCobranca = false;
+  if (plano.plano !== "pago") {
+    const decisao = await cobrancaAtual().podeUsar(await contaDoTenant(tenant), METRICA_THELINKPAYS, uso);
+    if (decisao) {
+      pagoNaCobranca = decisao.pago;
+      // Sem limite numérico (thelinkpays fora do ar sem resposta anterior, ou
+      // `agendamentos_mes` não cadastrado no Studio): vale o teto local do
+      // grátis, como no main. Grátis nunca fica sem teto. Recusado sem
+      // limite: trata como teto atingido agora.
+      teto = decisao.limite ?? (decisao.permitido ? TETO_GRATIS_MES : uso);
+    }
+  }
+  if (pagoNaCobranca) {
+    return avaliarPlano({ plano: { ...plano, plano: "pago" }, uso, now });
+  }
+  if (plano.plano === "gratis" && teto !== null && uso >= teto && plano.carencia_mes !== mes) {
     await abrirCarencia(tenant, mes, now);
-    plano = await lerPlanoLocal(tenant);
+    plano = await lerPlano(tenant);
   }
   return avaliarPlano({ plano, uso, now, teto });
 }
@@ -113,8 +112,9 @@ export async function registrarConclusao(tenant: string, appointmentId: number, 
 }
 
 export async function temRecurso(tenant: string, recurso: Recurso): Promise<boolean> {
-  const plano = await lerPlano(tenant);
-  return plano.plano === "pago" && (RECURSOS_PAGOS as readonly string[]).includes(recurso);
+  if (!(RECURSOS_PAGOS as readonly string[]).includes(recurso)) return false;
+  const estado = await estadoDoPlano(tenant);
+  return estado.plano === "pago";
 }
 
 export async function ativarPlano(tenant: string, dados: {
@@ -137,7 +137,7 @@ export async function ativarPlano(tenant: string, dados: {
       tenant,
     ],
   );
-  return lerPlanoLocal(tenant);
+  return lerPlano(tenant);
 }
 
 /** Mensagens únicas dos bloqueios, em PT-BR, para painel e página pública. */

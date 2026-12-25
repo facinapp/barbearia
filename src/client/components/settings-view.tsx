@@ -16,6 +16,7 @@ import { PageSkeleton } from "./page-states";
 import { formatPhoneBR } from "../../shared/format";
 import type { DiaHorario, Settings } from "../types";
 import { friendlyMessage } from "../lib/friendly-message";
+import { ownerTrocarPin } from "../lib/auth";
 
 const DIAS = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
 
@@ -75,6 +76,9 @@ export function SettingsView() {
         clube_preco: form.clube_preco,
         clube_cortes_mes: form.clube_cortes_mes,
         clube_ativo: form.clube_ativo,
+        pix_chave: form.pix_chave,
+        pix_nome: form.pix_nome,
+        pix_cidade: form.pix_cidade,
       });
       setSaved(true);
     } catch (err) {
@@ -249,9 +253,37 @@ export function SettingsView() {
 
       <Card>
         <CardHeader className="pb-3">
-          <CardTitle className="text-lg">Sinal via Pix</CardTitle>
+          <CardTitle className="text-lg">Pix e sinal</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
+          <div className="space-y-1.5">
+            <Label htmlFor="cfg-pix-chave">Chave Pix da barbearia</Label>
+            <Input
+              id="cfg-pix-chave" maxLength={77} autoComplete="off"
+              placeholder="CPF/CNPJ, celular com +55, e-mail ou chave aleatória"
+              value={form.pix_chave}
+              onChange={(e) => { setForm({ ...form, pix_chave: (e.target as HTMLInputElement).value }); setSaved(false); }}
+            />
+            <p className="text-xs text-muted-foreground">É para esta chave que o cliente paga. Sem chave, a agenda não mostra Pix.</p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="cfg-pix-nome">Nome do recebedor</Label>
+              <Input
+                id="cfg-pix-nome" maxLength={25} placeholder="Como aparece no app do banco"
+                value={form.pix_nome}
+                onChange={(e) => { setForm({ ...form, pix_nome: (e.target as HTMLInputElement).value }); setSaved(false); }}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="cfg-pix-cidade">Cidade</Label>
+              <Input
+                id="cfg-pix-cidade" maxLength={15} placeholder="Ex.: SAO PAULO"
+                value={form.pix_cidade}
+                onChange={(e) => { setForm({ ...form, pix_cidade: (e.target as HTMLInputElement).value }); setSaved(false); }}
+              />
+            </div>
+          </div>
           <div className="space-y-1.5">
             <Label htmlFor="cfg-sinal-tipo">Exigir sinal ao agendar</Label>
             <select
@@ -279,7 +311,7 @@ export function SettingsView() {
             </div>
           )}
           <p className="text-xs text-muted-foreground">
-            Se o Pix da barbearia ainda não estiver ativo no facin, o sinal não é cobrado: o horário segue normal e o painel avisa.
+            Sem chave Pix, o sinal não é cobrado: o horário segue normal e o painel avisa.
           </p>
         </CardContent>
       </Card>
@@ -354,10 +386,72 @@ export function SettingsView() {
         </CardContent>
       </Card>
 
+      <PinCard />
+
       <Separator />
       <p className="text-xs text-muted-foreground">
         As configurações valem para esta barbearia e aparecem na página pública de agendamento.
       </p>
     </div>
+  );
+}
+
+/** PIN do painel: criar ou trocar (6 a 8 dígitos), confirmando com o PIN atual ou a senha da conta. */
+function PinCard() {
+  const [atual, setAtual] = useState("");
+  const [novo, setNovo] = useState("");
+  const [msg, setMsg] = useState<{ ok: boolean; texto: string } | null>(null);
+  const [salvando, setSalvando] = useState(false);
+
+  async function trocar() {
+    const pinNovo = novo.replace(/\D/g, "");
+    if (pinNovo.length < 6 || pinNovo.length > 8) {
+      setMsg({ ok: false, texto: "O PIN novo precisa ter de 6 a 8 dígitos, só números." });
+      return;
+    }
+    if (!atual) {
+      setMsg({ ok: false, texto: "Digite o PIN atual ou a senha da conta." });
+      return;
+    }
+    setSalvando(true);
+    setMsg(null);
+    try {
+      // Só dígitos: pode ser o PIN atual; com letras, é a senha da conta.
+      const ehPin = /^\d{4,8}$/.test(atual);
+      await ownerTrocarPin(ehPin ? { pin_novo: pinNovo, pin_atual: atual, senha: atual } : { pin_novo: pinNovo, senha: atual });
+      setAtual("");
+      setNovo("");
+      setMsg({ ok: true, texto: "PIN salvo. Os outros aparelhos vão pedir para entrar de novo." });
+    } catch (err) {
+      setMsg({ ok: false, texto: friendlyMessage(err) });
+    } finally {
+      setSalvando(false);
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader className="pb-3">
+        <CardTitle className="text-lg">PIN do painel</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <Label htmlFor="cfg-pin-atual">PIN atual ou senha da conta</Label>
+            <Input id="cfg-pin-atual" type="password" autoComplete="current-password" value={atual}
+              onChange={(e) => setAtual((e.target as HTMLInputElement).value)} />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="cfg-pin-novo">PIN novo (6 a 8 dígitos)</Label>
+            <Input id="cfg-pin-novo" type="password" inputMode="numeric" autoComplete="new-password" maxLength={8} value={novo}
+              onChange={(e) => setNovo((e.target as HTMLInputElement).value)} />
+          </div>
+        </div>
+        {msg && <p role="status" className={`text-sm ${msg.ok ? "text-emerald-700" : "text-red-700"}`}>{msg.texto}</p>}
+        <Button onClick={trocar} disabled={salvando} className="min-h-12">
+          {salvando ? "Salvando..." : "Salvar PIN"}
+        </Button>
+      </CardContent>
+    </Card>
   );
 }

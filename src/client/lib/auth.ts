@@ -10,7 +10,7 @@ export { getOwnerToken, clearOwnerToken } from "../api";
 
 export interface OwnerStatus {
   configurado: boolean;
-  fonte: "env" | "d1" | null;
+  fonte: "d1" | null;
   /** false quando a conta entra por e-mail/Google/Access, não por PIN. */
   pin?: boolean;
 }
@@ -26,6 +26,12 @@ export async function ownerLogin(pin: string): Promise<void> {
 
 export async function ownerSetup(pin: string): Promise<void> {
   const data = await api<{ token: string }>("POST", "/api/owner/setup", { pin, confirmar_pin: pin });
+  setOwnerToken(data.token);
+}
+
+/** Cria ou troca o PIN (6 a 8 dígitos) com o PIN atual ou a senha da conta. Guarda o token novo. */
+export async function ownerTrocarPin(dados: { pin_novo: string; pin_atual?: string; senha?: string }): Promise<void> {
+  const data = await api<{ token: string }>("POST", "/api/owner/pin", dados);
   setOwnerToken(data.token);
 }
 

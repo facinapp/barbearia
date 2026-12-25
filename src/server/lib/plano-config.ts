@@ -1,16 +1,20 @@
 /**
- * Plano da barbearia: o ÚNICO ponto de configuração de teto, carência,
- * acessos e valores. Mudou a decisão comercial, muda aqui e só aqui.
+ * Plano da barbearia: carência, acessos e recursos pagos.
  *
- * Os valores em `PRECO_PROPOSTO` são PROPOSTA aguardando a decisão final do
- * dono do facin. Nenhuma tela mostra preço e nada é cobrado automaticamente:
- * nesta onda a ativação do plano pago é manual (suporte), registrada no D1.
+ * Com o thelinkpays ligado (core/cobranca.ts), o preço e o limite do grátis
+ * são definidos lá, em Studio › Apps (`plan.limits.agendamentos_mes`), e
+ * nenhum número daqui vale para isso. O `TETO_GRATIS_MES` abaixo só vale no
+ * plano manual (local, testes, staging sem chave), em que a ativação do
+ * pago é feita pelo suporte e registrada no D1.
  */
+
+/** Nome da métrica do plano grátis no thelinkpays (Studio › Apps). */
+export const METRICA_THELINKPAYS = "agendamentos_mes";
 
 /** Métrica de sucesso do segmento: agendamentos concluídos no mês. */
 export const METRICA_PLANO = "agendamentos_concluidos" as const;
 
-/** Teto mensal do plano grátis, contado só na conclusão do atendimento. */
+/** Teto mensal do grátis NO PLANO MANUAL (sem thelinkpays), contado na conclusão. */
 export const TETO_GRATIS_MES = 60;
 
 /** Fração do teto a partir da qual o painel avisa que está perto. */
@@ -37,14 +41,5 @@ export const RECURSOS_PAGOS = [
 
 /** Add-ons avulsos permitidos (sem pacote de volume: o pago é ilimitado). */
 export const ADDONS = ["usuario_extra", "unidade_extra"] as const;
-
-/** PROPOSTA de preço em R$, aguardando decisão. Não exibir ao cliente final. */
-export const PRECO_PROPOSTO = {
-  status: "proposta",
-  pago_mensal: 29.9,
-  pago_anual_por_mes: 23.9,
-  usuario_extra_mensal: 9.9,
-  unidade_extra_mensal: 19.9,
-} as const;
 
 export type Recurso = (typeof RECURSOS_PAGOS)[number];

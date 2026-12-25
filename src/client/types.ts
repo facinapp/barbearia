@@ -196,6 +196,10 @@ export interface Settings {
   clube_preco: number;
   clube_cortes_mes: number;
   clube_ativo: boolean;
+  /** Pix da própria barbearia. Sem chave, a agenda não mostra Pix. */
+  pix_chave: string;
+  pix_nome: string;
+  pix_cidade: string;
 }
 
 /** Um item da fila de WhatsApp MANUAL (nada é enviado sozinho). */
@@ -241,7 +245,6 @@ export interface RetornoCliente {
 export interface AuthConfig {
   google_enabled: boolean;
   google_client_id?: string | null;
-  access_enabled: boolean;
   email_enabled: boolean;
 }
 
@@ -262,7 +265,7 @@ export const FORMAS_PAGAMENTO = [
 
 export type EstadoPlano = "pago" | "livre" | "perto_do_teto" | "carencia" | "pausado";
 
-/** Plano da barbearia (GET /api/plano). Nunca traz preço: o pago é assinado no thelinkpays (ou ativado pelo suporte). */
+/** Plano da barbearia (GET /api/plano). Nunca traz preço: ativação é manual. */
 export interface Plano {
   plano: "gratis" | "pago";
   estado: EstadoPlano;
@@ -273,13 +276,13 @@ export interface Plano {
   restante: number | null;
   carencia: { inicio: string; fim: string; horas_restantes: number } | null;
   carencia_horas: number;
-  teto_gratis: number;
+  teto_gratis: number | null;
+  cobranca: "thelinkpays" | "manual";
+  upgrade_disponivel: boolean;
   pode_criar_agendamento: boolean;
   recursos: { planilha_do_dia: boolean; venda_produtos: boolean; sem_marca_facin: boolean };
   acessos_painel: number;
   unidades: number;
   ativado_em: string;
   suporte_link: string | null;
-  /** true quando o plano pago pode ser assinado pelo thelinkpays. */
-  upgrade_disponivel: boolean;
 }

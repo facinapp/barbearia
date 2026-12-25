@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { before, test } from "node:test";
 import { avaliarPlano, inicioDoProximoMes, mesDoNegocio, planoPadrao } from "./lib/plano-regras.ts";
 import { CARENCIA_HORAS, TETO_GRATIS_MES } from "./lib/plano-config.ts";
+import { comoDono } from "./test-helpers.ts";
 
 // Onda PLG: plano por barbearia, uso mensal de agendamentos concluídos e
 // soft-paywall. Mesmo harness das outras fases (bundle das rotas reais).
@@ -42,7 +43,7 @@ async function setup(t: { after: (fn: () => void) => void }, extraEnv: Record<st
   };
   const call = async (method: string, path: string, body?: object, headers?: Record<string, string>) => {
     const response = await app.request(path, {
-      method, headers: { "content-type": "application/json", ...(headers ?? {}) },
+      method, headers: { "content-type": "application/json", ...(await comoDono(db, path, headers)) },
       ...(body ? { body: JSON.stringify(body) } : {}),
     }, env);
     return { status: response.status, body: await response.json() };

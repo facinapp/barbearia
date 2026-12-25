@@ -39,6 +39,10 @@ export interface Settings {
   clube_preco: number;
   clube_cortes_mes: number;
   clube_ativo: boolean;
+  /** Pix da própria barbearia. Sem chave, a agenda não mostra Pix. */
+  pix_chave: string;
+  pix_nome: string;
+  pix_cidade: string;
 }
 
 export const DIAS_SEMANA = [
@@ -70,6 +74,9 @@ export function defaultSettings(): Settings {
     clube_preco: 0,
     clube_cortes_mes: 0,
     clube_ativo: false,
+    pix_chave: "",
+    pix_nome: "",
+    pix_cidade: "",
   };
 }
 
@@ -111,8 +118,11 @@ export async function getSettings(tenant: string): Promise<Settings> {
     lembrete_janelas: string; retorno_dias: number; sinal_tipo: string;
     sinal_valor: number; clube_nome: string; clube_preco: number;
     clube_cortes_mes: number; clube_ativo: number;
-  }>("SELECT nome, whatsapp, endereco, antecedencia_minima_min, intervalo_min, horarios, lembrete_janelas, retorno_dias, sinal_tipo, sinal_valor, clube_nome, clube_preco, clube_cortes_mes, clube_ativo FROM configuracoes WHERE tenant_id = ?", [tenant])
-    .catch(() => null);
+    pix_chave: string; pix_nome: string; pix_cidade: string;
+  }>("SELECT nome, whatsapp, endereco, antecedencia_minima_min, intervalo_min, horarios, lembrete_janelas, retorno_dias, sinal_tipo, sinal_valor, clube_nome, clube_preco, clube_cortes_mes, clube_ativo, pix_chave, pix_nome, pix_cidade FROM configuracoes WHERE tenant_id = ?", [tenant]);
+  // Sem `.catch`: com o banco sem a migração 006 (colunas pix_*) a consulta
+  // falha e o pedido dá erro. Antes caía nas configurações padrão em
+  // silêncio, e a vitrine mostrava nome, WhatsApp e horário errados.
   if (!row) return defaultSettings();
   const parsed = parseHorarios(safeJson(row.horarios));
   const janelas = parseLembreteJanelas(safeJson(row.lembrete_janelas));
@@ -132,6 +142,9 @@ export async function getSettings(tenant: string): Promise<Settings> {
     clube_preco: Number.isFinite(row.clube_preco) && row.clube_preco >= 0 ? row.clube_preco : 0,
     clube_cortes_mes: Number.isFinite(row.clube_cortes_mes) && row.clube_cortes_mes >= 0 ? row.clube_cortes_mes : 0,
     clube_ativo: Number(row.clube_ativo) === 1,
+    pix_chave: row.pix_chave ?? "",
+    pix_nome: row.pix_nome ?? "",
+    pix_cidade: row.pix_cidade ?? "",
   };
 }
 
@@ -145,8 +158,8 @@ function safeJson(text: string): unknown {
 
 export async function saveSettings(tenant: string, settings: Settings): Promise<void> {
   await run(
-    `INSERT INTO configuracoes (tenant_id, nome, whatsapp, endereco, antecedencia_minima_min, intervalo_min, horarios, lembrete_janelas, retorno_dias, sinal_tipo, sinal_valor, clube_nome, clube_preco, clube_cortes_mes, clube_ativo, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+    `INSERT INTO configuracoes (tenant_id, nome, whatsapp, endereco, antecedencia_minima_min, intervalo_min, horarios, lembrete_janelas, retorno_dias, sinal_tipo, sinal_valor, clube_nome, clube_preco, clube_cortes_mes, clube_ativo, pix_chave, pix_nome, pix_cidade, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
      ON CONFLICT(tenant_id) DO UPDATE SET
        nome = excluded.nome, whatsapp = excluded.whatsapp, endereco = excluded.endereco,
        antecedencia_minima_min = excluded.antecedencia_minima_min,
@@ -155,12 +168,14 @@ export async function saveSettings(tenant: string, settings: Settings): Promise<
        sinal_tipo = excluded.sinal_tipo, sinal_valor = excluded.sinal_valor,
        clube_nome = excluded.clube_nome, clube_preco = excluded.clube_preco,
        clube_cortes_mes = excluded.clube_cortes_mes, clube_ativo = excluded.clube_ativo,
+       pix_chave = excluded.pix_chave, pix_nome = excluded.pix_nome, pix_cidade = excluded.pix_cidade,
        updated_at = datetime('now')`,
     [tenant, settings.nome, settings.whatsapp, settings.endereco,
      settings.antecedencia_minima_min, settings.intervalo_min, JSON.stringify(settings.horarios),
      JSON.stringify(settings.lembrete_janelas), settings.retorno_dias, settings.sinal_tipo,
      settings.sinal_valor, settings.clube_nome, settings.clube_preco,
-     settings.clube_cortes_mes, settings.clube_ativo ? 1 : 0],
+     settings.clube_cortes_mes, settings.clube_ativo ? 1 : 0,
+     settings.pix_chave, settings.pix_nome, settings.pix_cidade],
   );
 }
 
@@ -191,3 +206,26 @@ export async function isFolga(tenant: string, staffId: number, dateISO: string):
   const folgas = await folgasDoProfissional(tenant, staffId);
   return folgas.includes(weekdayOf(dateISO));
 }
+
+/**
+ * Pix da barbearia: o das configurações. As variáveis FACIN_PIX_* do Worker
+ * só valem para o tenant piloto (`default`), nunca para uma barbearia
+ * cadastrada: o cliente dela pagaria no Pix de outra pessoa.
+ */
+export function pixDaLoja(
+  settings: Settings, tenant: string, env: Record<string, unknown> | undefined, nomeLoja: string,
+): { chave: string; nome: string; cidade: string } | null {
+  if (settings.pix_chave) {
+    return { chave: settings.pix_chave, nome: settings.pix_nome || nomeLoja, cidade: settings.pix_cidade || "BRASIL" };
+  }
+  if (tenant === "default" && typeof env?.FACIN_PIX_CHAVE === "string" && env.FACIN_PIX_CHAVE) {
+    return {
+      chave: env.FACIN_PIX_CHAVE,
+      nome: (typeof env.FACIN_PIX_NOME === "string" && env.FACIN_PIX_NOME) || nomeLoja,
+      cidade: (typeof env.FACIN_PIX_CIDADE === "string" && env.FACIN_PIX_CIDADE) || "BRASIL",
+    };
+  }
+  return null;
+}
+
+export { chavePixValida } from "../core/pix.js";

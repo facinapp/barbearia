@@ -145,8 +145,8 @@ export function useAppState(isAgent: boolean, navigate: (to: string) => void): A
     setRetornoDias(data.retorno_dias);
   }, []);
 
-  const fetchPlano = useCallback(async (atualizar = false) => {
-    const data = await api<{ plano: Plano }>("GET", atualizar ? "/api/plano?atualizar=1" : "/api/plano");
+  const fetchPlano = useCallback(async () => {
+    const data = await api<{ plano: Plano }>("GET", "/api/plano");
     setPlano(data.plano);
   }, []);
 
@@ -209,7 +209,12 @@ export function useAppState(isAgent: boolean, navigate: (to: string) => void): A
       await api("POST", "/api/appointments", data);
     } catch (err) {
       // Pausa do plano: atualiza o aviso do painel junto com o erro.
-      if (err instanceof ApiError && err.status === 402) fetchPlano().catch(() => {});
+      // Limite do grátis: em vez de só recusar, leva para a tela do plano,
+      // onde está o botão de upgrade.
+      if (err instanceof ApiError && err.status === 402) {
+        fetchPlano().catch(() => {});
+        navigate("/plano");
+      }
       throw err;
     }
     await fetchAppointments(appointmentsPag, appointmentsSearch, appointmentsStatusFilter);
@@ -428,6 +433,15 @@ export function useAppState(isAgent: boolean, navigate: (to: string) => void): A
     }
   }, [selectedAppointment]);
 
+  // Cortesia do clube: só o dono aplica, depois de conferir quem é o assinante.
+  const aplicarCortesiaClube = useCallback(async (appointmentId: number) => {
+    await api("POST", `/api/appointments/${appointmentId}/cortesia-clube`, {});
+    if (selectedAppointment && selectedAppointment.id === appointmentId) {
+      const res = await api<{ appointment: Appointment }>("GET", `/api/appointments/${appointmentId}`);
+      setSelectedAppointment(res.appointment);
+    }
+  }, [selectedAppointment]);
+
   const venderProduto = useCallback(async (appointmentId: number, data: { produto_id: number; quantidade: number; forma_pagamento: string }) => {
     await api("POST", `/api/appointments/${appointmentId}/vendas`, data);
     if (selectedAppointment && selectedAppointment.id === appointmentId) {
@@ -467,7 +481,7 @@ export function useAppState(isAgent: boolean, navigate: (to: string) => void): A
     settings, saveSettings, folgas, addFolga, deleteFolga,
     lembretes, fetchLembretes, markLembreteEnviado, gerarLembretes,
     retorno, retornoDias, fetchRetorno,
-    confirmarSinal, venderProduto, registrarClubePagamento,
+    confirmarSinal, aplicarCortesiaClube, venderProduto, registrarClubePagamento,
     plano, fetchPlano,
     loading, error, setError,
   };

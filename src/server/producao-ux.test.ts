@@ -10,6 +10,7 @@ import { DatabaseSync } from "node:sqlite";
 import { before, test } from "node:test";
 import { todayBusiness, shiftBusinessDate } from "../shared/business-time.ts";
 import { clientMatchesSearch, foldAccents, formatPhoneBR } from "../shared/format.ts";
+import { comoDono } from "./test-helpers.ts";
 
 const require = createRequire(import.meta.url);
 const { build } = createRequire(require.resolve("vite"))("esbuild");
@@ -39,7 +40,7 @@ async function setup(t: { after: (fn: () => void) => void }) {
   };
   const call = async (method: string, path: string, body?: object, headers?: Record<string, string>) => {
     const response = await app.request(path, {
-      method, headers: { "content-type": "application/json", ...(headers ?? {}) },
+      method, headers: { "content-type": "application/json", ...(await comoDono(db, path, headers)) },
       ...(body ? { body: JSON.stringify(body) } : {}),
     }, env);
     return { status: response.status, body: await response.json() };
@@ -59,7 +60,7 @@ test("fluxo: cadastro, login, painel do próprio tenant; sair e entrar de novo",
   assert.equal(cadastro.status, 201, JSON.stringify(cadastro.body));
   assert.equal(cadastro.body.tenant, "navalha-fina");
   assert.equal(cadastro.body.painel_url, "/painel?tenant=navalha-fina");
-  assert.equal(cadastro.body.pagina_url, "/p/navalha-fina");
+  assert.equal(cadastro.body.pagina_url, "/navalha-fina");
 
   const auth1 = {
     Authorization: `Bearer ${cadastro.body.token}`,

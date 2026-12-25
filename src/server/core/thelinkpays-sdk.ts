@@ -1,6 +1,8 @@
 // thelinkpays SDK: the plan of an account of your app, and the upgrade link.
 // One file, no dependencies, server side only (it carries your secret). Node 18+, Deno, Bun, edge.
 // The same file is handed to sellers in the Studio; keep it self-contained.
+// facin: ThelinkpaysError sem parameter properties, para rodar no
+// node --experimental-strip-types dos testes. O resto é igual ao do Studio.
 
 export interface ThelinkpaysPlan {
   /** Your own id of the account (the one you passed). */
@@ -34,12 +36,12 @@ export interface ThelinkpaysUsage {
 }
 
 export class ThelinkpaysError extends Error {
-  constructor(
-    readonly status: number,
-    readonly code: string,
-    message: string,
-  ) {
+  readonly status: number;
+  readonly code: string;
+  constructor(status: number, code: string, message: string) {
     super(message);
+    this.status = status;
+    this.code = code;
     this.name = "ThelinkpaysError";
   }
 }

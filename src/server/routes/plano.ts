@@ -1,9 +1,13 @@
 /**
- * Plano da barbearia no painel e ativação manual pelo suporte.
+ * Plano da barbearia no painel, upgrade pelo thelinkpays e ativação manual.
  *
  *  - GET /api/plano: estado do plano do PRÓPRIO tenant (atrás do login do
- *    dono pelo guard do index.ts). Nunca devolve preço: os valores ainda são
- *    proposta e nada é cobrado automaticamente.
+ *    dono pelo guard do index.ts). Nunca devolve preço: o preço fica no
+ *    thelinkpays.
+ *  - POST /api/plano/upgrade: link de upgrade do thelinkpays (vale 30 min).
+ *    A volta cai em /plano?voltou_do_upgrade=1.
+ *  - POST /api/plano/atualizar: chamado na volta do upgrade; pede ao
+ *    thelinkpays o plano novo e devolve o estado atualizado.
  *  - POST /api/suporte/plano: ativação manual (grátis/pago), registrada no
  *    D1. Protegida pelo segredo `FACIN_SUPORTE_TOKEN` no header
  *    `x-facin-suporte`; sem o segredo configurado, a rota fica desligada.
@@ -14,8 +18,9 @@ import { get } from "../db.js";
 import { tenantId, DEFAULT_TENANT } from "../lib/tenancy.js";
 import { getSettings } from "../lib/settings.js";
 import { ativarPlano, estadoDoPlano } from "../lib/plano.js";
-import { CARENCIA_HORAS, TETO_GRATIS_MES } from "../lib/plano-config.js";
-import { esquecerPlano, linkDeUpgrade, thelinkpaysLigado } from "../lib/thelinkpays.js";
+import { CARENCIA_HORAS } from "../lib/plano-config.js";
+import { cobrancaAtual, contaDoTenant } from "../core/cobranca.js";
+import type { AvaliacaoPlano } from "../lib/plano.js";
 import { waMeLink } from "../../shared/mensagens.ts";
 
 const ErrorSchema = z.object({ error: z.string() });
@@ -30,23 +35,37 @@ const PlanoSchema = z.object({
   restante: z.number().int().nullable(),
   carencia: z.object({ inicio: z.string(), fim: z.string(), horas_restantes: z.number().int() }).nullable(),
   carencia_horas: z.number().int(),
-  teto_gratis: z.number().int(),
+  teto_gratis: z.number().int().nullable(),
+  cobranca: z.enum(["thelinkpays", "manual"]),
+  upgrade_disponivel: z.boolean(),
   pode_criar_agendamento: z.boolean(),
   recursos: z.object({ planilha_do_dia: z.boolean(), venda_produtos: z.boolean(), sem_marca_facin: z.boolean() }),
   acessos_painel: z.number().int(),
   unidades: z.number().int(),
   ativado_em: z.string(),
   suporte_link: z.string().nullable(),
-  upgrade_disponivel: z.boolean().openapi({ description: "true quando o plano pago pode ser assinado pelo thelinkpays." }),
 }).openapi("Plano");
 
 /** Comparação em tempo constante para o segredo do suporte. */
-function segredoConfere(esperado: string, recebido: string): boolean {
+export function segredoConfere(esperado: string, recebido: string): boolean {
   const a = new TextEncoder().encode(esperado);
   const b = new TextEncoder().encode(recebido);
   let diff = a.length ^ b.length;
   for (let i = 0; i < Math.max(a.length, b.length); i++) diff |= (a[i] ?? 0) ^ (b[i] ?? 0);
   return diff === 0;
+}
+
+function respostaPlano(estado: AvaliacaoPlano, suporteLink: string | null) {
+  const cobranca = cobrancaAtual().tipo;
+  return {
+    ...estado,
+    carencia_horas: CARENCIA_HORAS,
+    // No pago, o teto do grátis não se aplica (e o thelinkpays não manda).
+    teto_gratis: estado.plano === "pago" ? null : estado.teto,
+    cobranca,
+    upgrade_disponivel: cobranca === "thelinkpays" && estado.plano !== "pago",
+    suporte_link: suporteLink,
+  };
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -60,8 +79,6 @@ export function registerPlanoRoutes(app: any) {
   });
   app.openapi(ler, async (c: any) => {
     const tenant = tenantId(c);
-    // Volta do thelinkpays: esquece a resposta guardada e lê o plano de novo.
-    if (c.req.query("atualizar") === "1") esquecerPlano(tenant);
     const estado = await estadoDoPlano(tenant);
     const suporte = (c.env?.FACIN_SUPORTE_WHATSAPP as string) || "";
     let suporteLink: string | null = null;
@@ -70,42 +87,42 @@ export function registerPlanoRoutes(app: any) {
       const nome = settings.nome || "minha barbearia";
       suporteLink = waMeLink(suporte, `Olá! Quero conversar sobre o plano pago da ${nome} (barbearia.facin.app, conta ${tenant}).`) || null;
     }
-    return c.json({
-      plano: {
-        ...estado,
-        carencia_horas: CARENCIA_HORAS,
-        teto_gratis: estado.teto ?? TETO_GRATIS_MES,
-        suporte_link: suporteLink,
-        upgrade_disponivel: thelinkpaysLigado() && estado.plano === "gratis",
-      },
-    }, 200);
+    return c.json({ plano: respostaPlano(estado, suporteLink) }, 200);
   });
 
   const upgrade = createRoute({
     method: "post",
     path: "/api/plano/upgrade",
     responses: {
-      200: { description: "Link de uso único (30 min) para assinar o plano pago no thelinkpays", content: { "application/json": { schema: z.object({ url: z.string() }) } } },
-      502: { description: "O thelinkpays não respondeu", content: { "application/json": { schema: ErrorSchema } } },
-      503: { description: "Assinatura pelo thelinkpays desligada neste ambiente", content: { "application/json": { schema: ErrorSchema } } },
+      200: { description: "Link de upgrade do thelinkpays (vale 30 minutos)", content: { "application/json": { schema: z.object({ url: z.string() }) } } },
+      502: { description: "O thelinkpays não devolveu o link", content: { "application/json": { schema: ErrorSchema } } },
+      503: { description: "Upgrade online desligado neste ambiente", content: { "application/json": { schema: ErrorSchema } } },
     },
   });
   app.openapi(upgrade, async (c: any) => {
-    if (!thelinkpaysLigado()) {
-      return c.json({ error: "A assinatura do plano pago ainda não está ligada. Fale com o suporte do facin." }, 503);
+    const cobranca = cobrancaAtual();
+    if (cobranca.tipo !== "thelinkpays") {
+      return c.json({ error: "O upgrade online ainda não está ligado. Fale com o suporte do facin." }, 503);
     }
     const tenant = tenantId(c);
-    const origem = new URL(c.req.url).origin;
-    const volta = `${origem}/plano?upgrade=voltou&tenant=${encodeURIComponent(tenant)}`;
-    try {
-      const url = await linkDeUpgrade(tenant, volta);
-      if (!url) throw new Error("sem link");
-      return c.json({ url }, 200);
-    } catch (err) {
-      const e = err as { status?: number; code?: string };
-      console.error("thelinkpays: link de upgrade falhou", e.status ?? 0, e.code ?? "");
-      return c.json({ error: "Não consegui abrir a assinatura agora. Tente de novo em alguns minutos." }, 502);
-    }
+    const voltarPara = `${new URL(c.req.url).origin}/plano?voltou_do_upgrade=1`;
+    const url = await cobranca.linkUpgrade(await contaDoTenant(tenant), voltarPara);
+    if (!url) return c.json({ error: "Não consegui abrir o pagamento agora. Tente de novo em alguns minutos." }, 502);
+    return c.json({ url }, 200);
+  });
+
+  const atualizar = createRoute({
+    method: "post",
+    path: "/api/plano/atualizar",
+    responses: {
+      200: { description: "Plano depois de consultar o thelinkpays", content: { "application/json": { schema: z.object({ plano: PlanoSchema }) } } },
+    },
+  });
+  app.openapi(atualizar, async (c: any) => {
+    const tenant = tenantId(c);
+    await cobrancaAtual().atualizar(await contaDoTenant(tenant));
+    const estado = await estadoDoPlano(tenant);
+    return c.json({ plano: respostaPlano(estado, null) }, 200);
   });
 
   const ativar = createRoute({
@@ -144,11 +161,6 @@ export function registerPlanoRoutes(app: any) {
     const body = c.req.valid("json");
     await ativarPlano(tenant, body);
     const estado = await estadoDoPlano(tenant);
-    return c.json({
-      plano: {
-        ...estado, carencia_horas: CARENCIA_HORAS, teto_gratis: estado.teto ?? TETO_GRATIS_MES,
-        suporte_link: null, upgrade_disponivel: thelinkpaysLigado() && estado.plano === "gratis",
-      },
-    }, 200);
+    return c.json({ plano: respostaPlano(estado, null) }, 200);
   });
 }

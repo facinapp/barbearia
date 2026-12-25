@@ -8,7 +8,7 @@ const base: Plano = {
   uso: 12, teto: 60, restante: 48, carencia: null, carencia_horas: 72, teto_gratis: 60,
   pode_criar_agendamento: true,
   recursos: { planilha_do_dia: false, venda_produtos: false, sem_marca_facin: false },
-  acessos_painel: 1, unidades: 1, ativado_em: "", suporte_link: null, upgrade_disponivel: false,
+  acessos_painel: 1, unidades: 1, ativado_em: "", suporte_link: null, cobranca: "manual", upgrade_disponivel: false,
 };
 
 test("plano-texto: datas na linguagem da barbearia", () => {

@@ -19,7 +19,6 @@ import { LoginView } from "./components/login-view";
 import { ErrorBanner } from "./components/error-banner";
 import { PageSkeleton } from "./components/page-states";
 import { ownerStatus, ownerMe, getOwnerToken, type OwnerStatus } from "./lib/auth";
-import { api, setOwnerToken, setTenantSlug } from "./api";
 
 /**
  * Guarda de rota do painel: sem PIN configurado, a primeira tela é
@@ -103,18 +102,6 @@ export function App() {
 
   useEffect(() => {
     (async () => {
-      // Cloudflare Access (plano A do Google): se o navegador passou pelo
-      // Access, o Worker troca o JWT do Access pelo token do app. Sem
-      // Access configurado, a rota devolve 503 e nada muda.
-      try {
-        const exchanged = await api<{ token?: string; tenant?: string }>("POST", "/api/auth/access/token", {});
-        if (exchanged.token && exchanged.tenant) {
-          setOwnerToken(exchanged.token);
-          setTenantSlug(exchanged.tenant);
-          setAuth("ok");
-          return;
-        }
-      } catch { /* sem Access — segue para o PIN / login por conta */ }
       try {
         // Token válido primeiro: conta criada por e-mail/Google já chega
         // em /painel?tenant=... com o JWT — se checarmos pin===false antes,
@@ -129,7 +116,7 @@ export function App() {
           setAuth("setup");
           return;
         }
-        // Conta de e-mail/Google/Access sem token: o login é na landing.
+        // Conta de e-mail/Google sem token: o login é na landing.
         if (st.pin === false) {
           window.location.href = "/";
           return;

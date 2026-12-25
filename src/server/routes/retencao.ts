@@ -10,6 +10,10 @@
  * POST /api/appointments/{id}/vendas  vende produtos no atendimento: baixa
  *                                     de estoque, soma no caixa. Estoque
  *                                     nunca fica negativo.
+ * POST /api/appointments/{id}/cortesia-clube  dono aplica a cortesia do
+ *                                     clube no agendamento (valor 0). A
+ *                                     agenda aberta nunca aplica sozinha:
+ *                                     só o dono confere quem é o assinante.
  * GET  /api/clients/{id}/clube        uso do clube no mês do cliente
  * POST /api/clients/{id}/clube-pagamento  registra o pagamento mensal do
  *                                     clube à mão (sem cobrança automática)
@@ -153,6 +157,58 @@ export function registerRetencaoRoutes(app: any): void {
         forma_pagamento: body.forma_pagamento, estoque_restante: produto.stock - body.quantidade,
       },
     }, 201);
+  });
+
+  const cortesiaClube = createRoute({
+    method: "post",
+    path: "/api/appointments/{id}/cortesia-clube",
+    request: { params: z.object({ id: z.string() }) },
+    responses: {
+      200: { description: "Cortesia aplicada", content: { "application/json": { schema: z.object({ ok: z.boolean(), total_price: z.number() }) } } },
+      400: { description: "Sem cortesia disponível", content: { "application/json": { schema: ErrorSchema } } },
+      404: { description: "Não encontrado", content: { "application/json": { schema: ErrorSchema } } },
+    },
+  });
+  app.openapi(cortesiaClube, async (c: any) => {
+    const tenant = tenantId(c);
+    const denied = await requireOwner(c, tenant);
+    if (denied) return denied;
+    const { id } = c.req.valid("param");
+    const apt = await get<{ id: number; client_id: number; status: string; scheduled_date: string; clube_cortesia: number; sinal_status: string }>(
+      "SELECT id, client_id, status, scheduled_date, clube_cortesia, sinal_status FROM appointments WHERE id = ? AND tenant_id = ?",
+      [id, tenant],
+    );
+    if (!apt) return c.json({ error: "Não encontrado" }, 404);
+    if (apt.clube_cortesia === 1) return c.json({ ok: true, total_price: 0 }, 200);
+    if (apt.status === "completed" || apt.status === "cancelled") {
+      return c.json({ error: "A cortesia vale só para agendamento em aberto." }, 400);
+    }
+    const client = await get<{ id: number; assinante_clube: number }>(
+      "SELECT id, assinante_clube FROM clients WHERE id = ? AND tenant_id = ?", [apt.client_id, tenant],
+    );
+    if (!client) return c.json({ error: "Cliente não encontrado." }, 404);
+    const settings = await getSettings(tenant);
+    const mes = mesDe(apt.scheduled_date);
+    const status = await clubeStatus(tenant, settings, client, mes);
+    // Conta também as cortesias já aplicadas em agendamentos em aberto do
+    // mesmo mês, para não passar dos cortes inclusos antes de concluir.
+    const abertas = await get<{ n: number }>(
+      `SELECT COUNT(*) as n FROM appointments
+       WHERE tenant_id = ? AND client_id = ? AND clube_cortesia = 1 AND status NOT IN ('completed', 'cancelled')
+         AND substr(scheduled_date, 1, 7) = ? AND id != ?`,
+      [tenant, client.id, mes, apt.id],
+    );
+    if (!status.cortesiaDisponivel || status.restantes - (abertas?.n ?? 0) <= 0) {
+      return c.json({ error: "Este cliente não tem cortesia do clube disponível neste mês." }, 400);
+    }
+    // Sinal ainda não pago deixa de ser cobrado: o atendimento passa a valer 0.
+    const limpaSinal = apt.sinal_status === "aguardando";
+    await run(
+      `UPDATE appointments SET total_price = 0, clube_cortesia = 1${limpaSinal ? ", sinal_valor = 0, sinal_status = '', sinal_pix = ''" : ""},
+         updated_at = datetime('now') WHERE id = ? AND tenant_id = ?`,
+      [apt.id, tenant],
+    );
+    return c.json({ ok: true, total_price: 0 }, 200);
   });
 
   const clubeUso = createRoute({

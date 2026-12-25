@@ -25,7 +25,7 @@ export function AppointmentDetail() {
   const {
     selectedAppointment: apt, navigate, updateAppointment, deleteAppointment,
     addAppointmentNote, deleteAppointmentNote, staffLookup, setError,
-    settings, products, confirmarSinal, venderProduto,
+    settings, products, confirmarSinal, aplicarCortesiaClube, venderProduto,
     lembretes, markLembreteEnviado, plano,
   } = useApp();
   const vendaLiberada = plano?.recursos.venda_produtos === true;
@@ -96,6 +96,14 @@ export function AppointmentDetail() {
   const handleConfirmarSinal = async () => {
     try {
       await confirmarSinal(apt.id);
+    } catch (err) {
+      setError(friendlyMessage(err));
+    }
+  };
+
+  const handleCortesiaClube = async () => {
+    try {
+      await aplicarCortesiaClube(apt.id);
     } catch (err) {
       setError(friendlyMessage(err));
     }
@@ -279,10 +287,15 @@ export function AppointmentDetail() {
               </CardContent>
             </Card>
           )}
-          {apt.clube_cortesia === 1 && (
+          {apt.clube_cortesia === 1 ? (
             <p className="rounded-2xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-sm text-emerald-800">
               Atendimento coberto pelo clube do cliente: valor 0 (cortesia).
             </p>
+          ) : settings?.clube_ativo && apt.status !== "completed" && apt.status !== "cancelled" && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-4 py-3 text-sm">
+              <span className="text-muted-foreground">Cliente do clube? Confira quem é e aplique a cortesia (valor 0).</span>
+              <Button variant="outline" size="sm" onClick={handleCortesiaClube}>Usar cortesia do clube</Button>
+            </div>
           )}
 
           <Card>

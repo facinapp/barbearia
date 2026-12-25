@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { DatabaseSync } from "node:sqlite";
 import { before, test } from "node:test";
+import { comoDono } from "./test-helpers.ts";
 
 // Bundle the real routes with Vite's own bundler, then exercise them against
 // SQLite through the same StorageBinding contract used by the hosted app.
@@ -32,7 +33,7 @@ async function setup(t: { after: (fn: () => void) => void }) {
   } } };
   const call = async (method: string, path: string, body?: object) => {
     const response = await app.request(path, {
-      method, headers: { "content-type": "application/json" },
+      method, headers: { "content-type": "application/json", ...(await comoDono(db, path)) },
       ...(body ? { body: JSON.stringify(body) } : {}),
     }, env);
     return { status: response.status, body: await response.json() };
@@ -67,7 +68,7 @@ test("a deliberate overlap can be edited, checked in, completed, and cancelled",
   const { body } = await create({ client_id: 2, allow_conflict: true });
   const id = body.appointment.id;
   assert.equal((await update(id, { notes: "Quiet appointment", total_price: 45 })).status, 200);
-  for (const status of ["checked_in", "completed", "cancelled"]) {
+  for (const status of ["in_progress", "completed", "cancelled"]) {
     // Concluir exige forma de pagamento (fase 2).
     const patch = status === "completed" ? { status, forma_pagamento: "pix" } : { status };
     assert.equal((await update(id, patch)).status, 200, status);

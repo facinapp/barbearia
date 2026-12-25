@@ -4,10 +4,11 @@ import { createRequire } from "node:module";
 import { DatabaseSync } from "node:sqlite";
 import { before, test } from "node:test";
 import { formatPhoneBR, isValidPhoneBR, formatBRL } from "../shared/format.ts";
-import { buildPixPayload, validatePixPayload } from "./lib/pix.ts";
+import { buildPixPayload, validatePixPayload } from "./core/pix.ts";
 import { buildWhatsAppLink, reminderMessage } from "./lib/whatsapp.ts";
 import { resolveTenantId, DEFAULT_TENANT } from "./lib/tenancy.ts";
-import { signOwnerToken, verifyOwnerToken } from "./lib/owner-crypto.ts";
+import { signOwnerToken, verifyOwnerToken } from "./core/cripto.ts";
+import { comoDono } from "./test-helpers.ts";
 
 // Bundle das rotas reais (mesmo padrão de appointments.test.ts).
 const require = createRequire(import.meta.url);
@@ -36,7 +37,7 @@ async function setup(t: { after: (fn: () => void) => void }) {
   } } };
   const call = async (method: string, path: string, body?: object, headers?: Record<string, string>) => {
     const response = await app.request(path, {
-      method, headers: { "content-type": "application/json", ...(headers ?? {}) },
+      method, headers: { "content-type": "application/json", ...(await comoDono(db, path, headers)) },
       ...(body ? { body: JSON.stringify(body) } : {}),
     }, env);
     return { status: response.status, body: await response.json() };
@@ -65,7 +66,7 @@ test("telefone: máscara (00) 00000-0000 e validação", () => {
 
 test("pix: payload BR Code válido, com valor do serviço e sem inventar preço", () => {
   const payload = buildPixPayload({ chave: "loja@exemplo.com", nome: "Barbearia Teste", valor: 50 });
-  assert.ok(payload.startsWith("000202"));
+  assert.ok(payload.startsWith("000201"));
   assert.ok(payload.includes("loja@exemplo.com"));
   assert.ok(payload.includes("50.00"));
   assert.ok(validatePixPayload(payload));
@@ -170,7 +171,7 @@ test("tenant: linha de outro tenant não vaza na lista, no calendário nem na di
   ).run();
   const list = await call("GET", "/api/appointments?date=2027-01-15");
   assert.equal(list.body.appointments.some((a: { identifier: string }) => a.identifier === "APT-999"), false);
-  assert.equal(list.body.appointments.some((a: { identifier: string }) => a.identifier === "APT-1"), true);
+  assert.equal(list.body.appointments.some((a: { identifier: string }) => a.identifier.startsWith("APT-1-")), true);
   const cal = await call("GET", "/api/calendar?start=2027-01-15&end=2027-01-15");
   assert.equal(cal.body.appointments.some((a: { identifier: string }) => a.identifier === "APT-999"), false);
   const disp = await call("GET", "/api/public/disponibilidade?data=2027-01-15&profissional_id=1&servico_id=1");
@@ -180,6 +181,7 @@ test("tenant: linha de outro tenant não vaza na lista, no calendário nem na di
 test("tenant: agendamento com header de outro tenant não aparece no default", async (t) => {
   const { db, call } = await setup(t);
   // O tenant salao-2 precisa dos próprios cadastros — isolamento também é isso.
+  db.prepare("INSERT INTO tenants (tenant_id, nome, whatsapp, conta_id) VALUES ('salao-2', 'Salão 2', '', 'salao-2')").run();
   db.prepare("INSERT INTO services (tenant_id, name, description, duration, price, color, category, active) VALUES ('salao-2', 'Corte', '', 60, 50, '#15803d', 'Geral', 1)").run();
   db.prepare("INSERT INTO staff (tenant_id, name, email, title, color, active) VALUES ('salao-2', 'Beto', '', 'Barbeiro', '#15803d', 1)").run();
   const svcId = db.prepare("SELECT id FROM services WHERE tenant_id = 'salao-2'").get()?.id;
